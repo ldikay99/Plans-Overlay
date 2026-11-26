@@ -178,10 +178,10 @@ def plan_pairs(path_a: Path, path_b: Path, mode: str = "auto") -> dict:
     with fitz.open(str(path_b)) as doc:
         count_b = doc.page_count
 
-    nums_a = nums_b = None
+    # Read numbers in either mode: they label the sheets in the UI.
+    nums_a, nums_b = read_sheet_numbers(path_a), read_sheet_numbers(path_b)
     method = "order"
     if mode == "auto":
-        nums_a, nums_b = read_sheet_numbers(path_a), read_sheet_numbers(path_b)
         share_a = sum(n is not None for n in nums_a) / max(1, count_a)
         share_b = sum(n is not None for n in nums_b) / max(1, count_b)
         if min(share_a, share_b) >= MIN_NUMBERED_SHARE:
@@ -194,10 +194,7 @@ def plan_pairs(path_a: Path, path_b: Path, mode: str = "auto") -> dict:
         for k in range(max(count_a, count_b)):
             a = k + 1 if k < count_a else None
             b = k + 1 if k < count_b else None
-            sheet = None
-            if nums_a or nums_b:
-                sheet = (nums_b[k] if b and nums_b else None) or \
-                    (nums_a[k] if a and nums_a else None)
+            sheet = (nums_b[k] if b else None) or (nums_a[k] if a else None)
             how = "order" if a and b else ("removed" if a else "added")
             items.append({"a": a, "b": b, "sheet": sheet, "how": how})
 
@@ -216,4 +213,5 @@ def plan_pairs(path_a: Path, path_b: Path, mode: str = "auto") -> dict:
         warnings.append("Sheet numbers could not be read on most pages; "
                         "sheets were paired by page order")
     return {"method": method, "items": items, "warnings": warnings,
-            "pages_a": count_a, "pages_b": count_b}
+            "pages_a": count_a, "pages_b": count_b,
+            "nums_a": nums_a, "nums_b": nums_b}

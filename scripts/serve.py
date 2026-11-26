@@ -141,6 +141,8 @@ class Run:
         self.items = plan["items"]
         self.warnings = list(plan["warnings"])
         self.pages_a, self.pages_b = plan["pages_a"], plan["pages_b"]
+        self.nums_a, self.nums_b = plan["nums_a"], plan["nums_b"]
+        self.custom_lock = threading.Lock()
         date_a, date_b = _pdf_date(path_a), _pdf_date(path_b)
         if date_a and date_b and date_a[:8] > date_b[:8]:
             self.warnings.insert(0, "Rev A looks newer than Rev B (PDF dates "
@@ -235,6 +237,25 @@ class Run:
                              for c in result["changes"]),
         }
 
+    def custom(self, page_a: int, page_b: int) -> Path:
+        """Diff any page of A against any page of B (cached). Returns its out dir."""
+        out = self.dir / "custom" / f"a{page_a}_b{page_b}"
+        with self.custom_lock:
+            if not (out / "diff.html").is_file():
+                name_a = self.nums_a[page_a - 1] or f"p{page_a}"
+                name_b = self.nums_b[page_b - 1] or f"p{page_b}"
+                args = argparse.Namespace(
+                    inputs=[self.path_a, self.path_b], out=out,
+                    page=page_a, page_b=page_b, set_mode=True,
+                    tile=pixdiff.DEFAULT_TILE, json_only=False, open=False,
+                    title=f"{self.title} \u2014 A {name_a} vs B {name_b}",
+                    threshold=self.options["threshold"], dpi=self.options["dpi"],
+                    render_dpi=self.options["render_dpi"],
+                )
+                with DIFF_LOCK, contextlib.redirect_stdout(io.StringIO()):
+                    diff_cli.run(args)
+        return out
+
     def status(self) -> dict:
         return {
             "title": self.title,
@@ -242,6 +263,7 @@ class Run:
             "pages_a": self.pages_a, "pages_b": self.pages_b,
             "method": self.method, "warnings": self.warnings,
             "count": self.count, "items": self.items, "pages": self.pages,
+            "nums_a": self.nums_a, "nums_b": self.nums_b,
         }
 
     def combined_summary(self) -> str:
@@ -478,6 +500,7 @@ SET_TEMPLATE = """<!doctype html>
                 color: #fff; cursor: pointer; }
   #nav button:hover:not(:disabled) { background: #3f5970; }
   #nav button:disabled { opacity: .4; cursor: default; }
+  #nav button.active { background: #f0b429; color: #22303d; border-color: #f0b429; }
   #slider { flex: 1; min-width: 160px; accent-color: #f0b429; }
   #pageLabel { font-variant-numeric: tabular-nums; min-width: 190px;
                text-align: center; font-weight: 600; }
@@ -500,6 +523,17 @@ SET_TEMPLATE = """<!doctype html>
           padding: 3px 8px; display: none; }
   #warn.on { display: block; }
   #swapForm { display: inline; margin: 0; }
+  #pick { display: none; }
+  #pick.on { display: flex; }
+  #pick .sa { color: #ff8a7a; font-weight: 700; }
+  #pick .sb { color: #8cc4f0; font-weight: 700; }
+  #pick input { font: inherit; width: 110px; padding: 2px 6px; border-radius: 4px;
+                border: 1px solid #5b6d7c; background: #1b2631; color: #fff; }
+  #pick select { font: inherit; max-width: 230px; padding: 2px 4px; border-radius: 4px;
+                 border: 1px solid #5b6d7c; background: #1b2631; color: #fff; }
+  #modeTag { display: none; background: #f0b429; color: #22303d; font-weight: 700;
+             border-radius: 4px; padding: 1px 8px; }
+  #modeTag.on { display: inline; }
   #stage { flex: 1; position: relative; min-height: 0; }
   #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
            background: #d9d9d4; }
@@ -528,6 +562,19 @@ SET_TEMPLATE = """<!doctype html>
     <span id="pageLabel"></span>
     <button id="prevChg" title="Previous sheet with changes">&#9664;&#9664; changed</button>
     <button id="nextChg" title="Next sheet with changes">changed &#9654;&#9654;</button>
+    <button id="pickToggle" title="Choose any sheet of A and any sheet of B to overlay">&#128269; Pick sheets</button>
+    <span id="modeTag">MANUAL PAIR</span>
+  </div>
+  <div class="line" id="pick">
+    <span class="sa">A</span>
+    <input id="fa" type="search" placeholder="filter A&hellip;" autocomplete="off">
+    <select id="sa" title="Sheet from Rev A"></select>
+    <span>vs</span>
+    <span class="sb">B</span>
+    <input id="fb" type="search" placeholder="filter B&hellip;" autocomplete="off">
+    <select id="sb" title="Sheet from Rev B"></select>
+    <button id="pickGo">Overlay</button>
+    <button id="pickBack" title="Return to the automatically matched sheets">Back to matched</button>
   </div>
   <div id="warn"></div>
   <div id="strip"></div>
@@ -548,7 +595,8 @@ SET_TEMPLATE = """<!doctype html>
 "use strict";
 var COUNT = __COUNT__;
 var current = __START__;
-var status = null;
+var INIT_MANUAL = __INIT_MANUAL__;
+var runStatus = null;
 var slider = document.getElementById("slider");
 var frame = document.getElementById("frame");
 var loading = document.getElementById("loading");
@@ -565,18 +613,18 @@ for (var i = 1; i <= COUNT; i++) {
 }
 
 function hasChanges(p) {
-  var s = status && status.pages[p - 1];
+  var s = runStatus && runStatus.pages[p - 1];
   return !!s && ((s.state === "done" && s.changes > 0) ||
                  s.state === "only-a" || s.state === "only-b");
 }
 
 function sheetName(p) {
-  var it = status && status.items[p - 1];
+  var it = runStatus && runStatus.items[p - 1];
   return it && it.sheet ? it.sheet : "Sheet " + p;
 }
 
 function describe(p) {
-  var s = status && status.pages[p - 1];
+  var s = runStatus && runStatus.pages[p - 1];
   if (!s) return "";
   switch (s.state) {
     case "done":
@@ -592,23 +640,25 @@ function describe(p) {
 }
 
 function paintStrip() {
-  if (!status) return;
+  if (!runStatus) return;
   var done = 0;
   Array.prototype.forEach.call(strip.children, function (cell, idx) {
-    var s = status.pages[idx], cls = "";
+    var s = runStatus.pages[idx], cls = "";
     if (s.state === "running") cls = "running";
     else if (s.state === "done") cls = s.high ? "hi" : (s.changes ? "chg" : "done");
     else if (s.state === "only-a" || s.state === "only-b") cls = "only";
     else if (s.state === "error") cls = "error";
     if (s.state !== "pending" && s.state !== "running") done++;
-    if (idx + 1 === current) cls += " cur";
+    if (idx + 1 === current && !manual) cls += " cur";
     cell.className = cls;
     cell.title = sheetName(idx + 1) + " \u2014 " + describe(idx + 1);
   });
   document.getElementById("progress").textContent = done < COUNT
     ? "Processed " + done + " / " + COUNT + " sheets…"
     : "All " + COUNT + " sheets processed";
-  var it = status.items[current - 1];
+  buildPickers();
+  if (manual) return;
+  var it = runStatus.items[current - 1];
   var how = { number: "by sheet number", moved: "by sheet number (moved)",
               order: "by position", position: "by position \u2014 number unreadable, check it",
               added: "", removed: "" }[it.how];
@@ -618,8 +668,8 @@ function paintStrip() {
   document.getElementById("pageLabel").textContent =
     sheetName(current) + " \u00b7 " + current + " of " + COUNT;
   var warn = document.getElementById("warn");
-  var notes = status.warnings.slice();
-  if (status.method === "order") notes.unshift("Sheets paired by page order.");
+  var notes = runStatus.warnings.slice();
+  if (runStatus.method === "order") notes.unshift("Sheets paired by page order.");
   warn.textContent = notes.length ? "\u26a0 " + notes.join("  \u00b7  ") : "";
   warn.classList.toggle("on", notes.length > 0);
   var anyBefore = false, anyAfter = false;
@@ -636,7 +686,15 @@ function refresh() {
   fetch("status.json", { cache: "no-store" })
     .then(function (r) { return r.json(); })
     .then(function (s) {
-      status = s; paintStrip();
+      runStatus = s; paintStrip();
+      if (INIT_MANUAL) {  /* reloaded on a hand-picked pair */
+        var init = INIT_MANUAL; INIT_MANUAL = null;
+        document.getElementById("pick").classList.add("on");
+        document.getElementById("pickToggle").classList.add("active");
+        document.getElementById("sa").value = init.a;
+        document.getElementById("sb").value = init.b;
+        overlayPicked();
+      }
       var busy = s.pages.some(function (p) {
         return p.state === "pending" || p.state === "running";
       });
@@ -645,21 +703,102 @@ function refresh() {
     .catch(function () { setTimeout(refresh, 3000); });
 }
 
+var manual = null;  /* {a, b} while a hand-picked pair is shown */
+
 function go(p) {
   p = Math.max(1, Math.min(COUNT, p));
   current = p;
+  manual = null;
+  document.getElementById("modeTag").classList.remove("on");
+  syncPickers();
   slider.value = p;
   document.getElementById("pageLabel").textContent =
-    (status ? sheetName(p) + " \u00b7 " : "Sheet ") + p + " of " + COUNT;
+    (runStatus ? sheetName(p) + " \u00b7 " : "Sheet ") + p + " of " + COUNT;
   document.getElementById("prev").disabled = p <= 1;
   document.getElementById("next").disabled = p >= COUNT;
   document.getElementById("jsonLink").href = "p/" + p + "/diff.json";
   history.replaceState(null, "", "?p=" + p);
-  loading.textContent = "Loading " + (status ? sheetName(p) : "sheet " + p) + "\u2026";
+  loading.textContent = "Loading " + (runStatus ? sheetName(p) : "sheet " + p) + "\u2026";
   loading.classList.add("on");
   frame.src = "p/" + p;
   paintStrip();
 }
+
+/* ---- manual pair picker ---- */
+var pickersBuilt = false;
+function optionLabel(page, num) {
+  return "p" + page + " \u00b7 " + (num || "(no number)");
+}
+function fillSelect(sel, nums, filter, keep) {
+  var f = (filter || "").trim().toUpperCase();
+  sel.innerHTML = "";
+  nums.forEach(function (num, idx) {
+    var label = optionLabel(idx + 1, num);
+    if (f && label.toUpperCase().indexOf(f) < 0) return;
+    var opt = document.createElement("option");
+    opt.value = idx + 1; opt.textContent = label;
+    sel.appendChild(opt);
+  });
+  if (!sel.options.length) {
+    var none = document.createElement("option");
+    none.value = ""; none.textContent = "no match"; none.disabled = true;
+    sel.appendChild(none);
+  }
+  if (keep && sel.querySelector('option[value="' + keep + '"]')) sel.value = keep;
+}
+function buildPickers() {
+  if (pickersBuilt || !runStatus) return;
+  pickersBuilt = true;
+  fillSelect(document.getElementById("sa"), runStatus.nums_a, "", null);
+  fillSelect(document.getElementById("sb"), runStatus.nums_b, "", null);
+  syncPickers();
+}
+function syncPickers() {
+  if (!pickersBuilt) return;
+  var it = runStatus.items[current - 1];
+  var sa = document.getElementById("sa"), sb = document.getElementById("sb");
+  if (it.a && sa.querySelector('option[value="' + it.a + '"]')) sa.value = it.a;
+  if (it.b && sb.querySelector('option[value="' + it.b + '"]')) sb.value = it.b;
+}
+["a", "b"].forEach(function (side) {
+  var input = document.getElementById("f" + side);
+  var sel = document.getElementById("s" + side);
+  input.addEventListener("input", function () {
+    fillSelect(sel, runStatus["nums_" + side], input.value, sel.value);
+  });
+  input.addEventListener("keydown", function (e) {
+    e.stopPropagation();  /* typing must not page through the set */
+    if (e.key === "Enter") { e.preventDefault(); overlayPicked(); }
+  });
+  sel.addEventListener("keydown", function (e) { e.stopPropagation(); });
+});
+function overlayPicked() {
+  var a = Number(document.getElementById("sa").value);
+  var b = Number(document.getElementById("sb").value);
+  if (!a || !b) return;
+  manual = { a: a, b: b };
+  var na = runStatus.nums_a[a - 1] || "p" + a, nb = runStatus.nums_b[b - 1] || "p" + b;
+  document.getElementById("modeTag").classList.add("on");
+  document.getElementById("pageLabel").textContent = "A " + na + "  vs  B " + nb;
+  document.getElementById("pageInfo").textContent =
+    "Manual pair \u00b7 A p" + a + " \u2194 B p" + b +
+    " \u00b7 use Prev/Next or Back to matched to return to the set";
+  document.getElementById("jsonLink").href = "custom.json?a=" + a + "&b=" + b;
+  history.replaceState(null, "", "?a=" + a + "&b=" + b);
+  loading.textContent = "Overlaying A " + na + " on B " + nb + "\u2026";
+  loading.classList.add("on");
+  frame.src = "custom?a=" + a + "&b=" + b;
+  Array.prototype.forEach.call(strip.children, function (c) { c.classList.remove("cur"); });
+}
+document.getElementById("pickToggle").addEventListener("click", function () {
+  var row = document.getElementById("pick");
+  row.classList.toggle("on");
+  this.classList.toggle("active", row.classList.contains("on"));
+  buildPickers();
+  if (row.classList.contains("on")) document.getElementById("fa").focus();
+});
+document.getElementById("pickGo").addEventListener("click", overlayPicked);
+document.getElementById("pickBack").addEventListener("click", function () { go(current); });
 
 frame.addEventListener("load", function () {
   if (frame.src) loading.classList.remove("on");
@@ -681,7 +820,7 @@ document.getElementById("nextChg").addEventListener("click", function () { jumpC
 slider.addEventListener("input", function () {
   var v = Number(slider.value);
   document.getElementById("pageLabel").textContent =
-    (status ? sheetName(v) + " \u00b7 " : "Sheet ") + v + " of " + COUNT;
+    (runStatus ? sheetName(v) + " \u00b7 " : "Sheet ") + v + " of " + COUNT;
 });
 slider.addEventListener("change", function () { go(Number(slider.value)); });
 
@@ -753,12 +892,14 @@ def upload_page(error: str = "") -> bytes:
     return page.encode("utf-8")
 
 
-def set_page(run: Run, start: int) -> bytes:
+def set_page(run: Run, start: int, manual: tuple[int, int] | None = None) -> bytes:
+    init = json.dumps({"a": manual[0], "b": manual[1]}) if manual else "null"
     page = (
         SET_TEMPLATE
         .replace("__TITLE__", html.escape(run.title))
         .replace("__COUNT__", str(run.count))
         .replace("__START__", str(start))
+        .replace("__INIT_MANUAL__", init)
     )
     return page.encode("utf-8")
 
@@ -823,6 +964,17 @@ class Handler(BaseHTTPRequestHandler):
     def _not_found(self) -> None:
         self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
+    @staticmethod
+    def _pair(run: Run, query: dict) -> tuple[int, int] | None:
+        """(page_a, page_b) from ?a=&b= when both are valid pages."""
+        try:
+            a, b = int(query["a"][0]), int(query["b"][0])
+        except (KeyError, ValueError, IndexError):
+            return None
+        if 1 <= a <= run.pages_a and 1 <= b <= run.pages_b:
+            return a, b
+        return None
+
     def do_GET(self) -> None:  # noqa: N802
         url = urlsplit(self.path)
         if url.path in ("/", "/index.html"):
@@ -841,11 +993,28 @@ class Handler(BaseHTTPRequestHandler):
             if not url.path.endswith("/"):  # keep relative links working
                 return self._send(HTTPStatus.MOVED_PERMANENTLY, b"", "text/plain",
                                   {"Location": url.path + "/"})
+            query = parse_qs(url.query)
             try:
-                start = int(parse_qs(url.query).get("p", ["1"])[0])
+                start = int(query.get("p", ["1"])[0])
             except ValueError:
                 start = 1
-            return self._html(set_page(run, max(1, min(run.count, start))))
+            manual = self._pair(run, query)
+            return self._html(set_page(run, max(1, min(run.count, start)), manual))
+        if rest in (["custom"], ["custom.json"]):
+            pair = self._pair(run, parse_qs(url.query))
+            if pair is None:
+                return self._send(HTTPStatus.BAD_REQUEST, b"a and b must be valid pages",
+                                  "text/plain")
+            try:
+                out = run.custom(*pair)
+            except Exception as exc:
+                return self._html(notice_page("Could not overlay these sheets", str(exc)))
+            if rest == ["custom.json"]:
+                return self._send(HTTPStatus.OK, (out / "diff.json").read_bytes(),
+                                  "application/json; charset=utf-8")
+            text = (out / "diff.html").read_text(encoding="utf-8")
+            return self._html(text.replace("</body>", NAV_FORWARD + "</body>", 1)
+                              .encode("utf-8"))
         if rest == ["status.json"]:
             return self._send(HTTPStatus.OK, json.dumps(run.status()).encode(),
                               "application/json")
