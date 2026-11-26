@@ -81,7 +81,7 @@ function paintStrip() {
   var warn = document.getElementById("warn");
   var notes = runStatus.warnings.slice();
   if (runStatus.method === "order") notes.unshift("Sheets paired by page order.");
-  warn.textContent = notes.length ? "⚠ " + notes.join("  ·  ") : "";
+  warn.textContent = notes.length ? notes.join("  ·  ") : "";
   warn.classList.toggle("on", notes.length > 0);
   var anyBefore = false, anyAfter = false;
   for (var p = 1; p <= COUNT; p++) {

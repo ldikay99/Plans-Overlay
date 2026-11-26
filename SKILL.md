@@ -3,7 +3,7 @@ name: plans-overlay
 description: >-
   Compare two revisions of construction drawings and see exactly what
   changed. Single sheets: one command renders both revisions, pixel-diffs
-  them into changed-region rectangles classified git-diff style (removed =
+  them into changed-region rectangles, each classified by what happened (removed =
   red, added = green, moved = purple with a connector, changed = amber),
   and writes an HTML overlay viewer (red/blue tint, opacity sliders,
   flicker, side-by-side and difference modes, zoom/pan, click-to-zoom
@@ -76,10 +76,10 @@ in Rev B (blue). What they get:
   (covers, scanned sheets) pair by position and are flagged to double-check;
 - Prev / Next, slider, ← → keys, "changed ◀◀ / ▶▶" jumps, a sheet strip
   coloured by severity, per-sheet `diff.json` and an all-sheets `summary.txt`;
-- in the sheet viewer, every region carries its git-diff kind: red = removed,
+- in the sheet viewer, every region carries its colour kind: red = removed,
   green = added, purple = moved (with old↔new connector), amber = changed;
   the kind chips filter outlines, connectors and the change list at once;
-- **🔍 Pick sheets**: dropdowns of every page of A and of B with filter boxes,
+- **Pick sheets**: dropdowns of every page of A and of B with filter boxes,
   to overlay any sheet of A against any sheet of B;
 - **⇄ Swap A/B** (also suggested automatically when the PDF dates look reversed).
 

@@ -1,26 +1,28 @@
 # Plans Overlay
 
-**See every change between two revisions of a drawing set — the way git shows you a diff.**
+**Drop in two revisions of a drawing set and watch every change get drawn in colour.**
 
-Upload the previous set and the new set. Plans Overlay pairs every sheet by its
-title-block number (A-101 ↔ A-101, even when sheets were inserted, removed or
-reordered), then shows each pair in an interactive light-table viewer where
-**the colour tells you what happened**:
-
-| Colour | Meaning | Like git |
-|---|---|---|
-| 🟥 red | element **removed** in the new revision | deleted lines |
-| 🟩 green | element **added** in the new revision | new lines |
-| 🟪 purple | element **moved** — same shape, new position (drawn with a connector between old and new spot) | a shifted hunk |
-| 🟨 amber | element **changed** in place | edited lines |
+Red for what was taken out. Green for what is new. Violet for what moved —
+with a connector between the old and new spot. Amber for what was edited in
+place. The same way a code review paints deleted lines red and new lines
+green, Plans Overlay reads the drawing for you: you don't interpret the diff,
+you just look at it.
 
 ![The viewer in action](docs/screenshot-viewer.png)
 
-No more squinting at two PDFs on top of each other, or flipping tabs to spot
-what the engineer "only tweaked a little". The ranked change list on the right
-jumps straight to each region; severity, filters by change type, overlay /
-side-by-side / difference / flicker modes, wheel zoom and drag pan are all
-built in.
+Plans Overlay pairs every sheet by its title-block number (A-101 ↔ A-101,
+even when sheets were inserted, removed or reordered), ranks the changes by
+severity, and lets you zoom straight to each one from the list — overlay,
+side by side, pure difference, or flicker. No more squinting at two PDFs
+stacked on top of each other, or flipping tabs to spot what the engineer
+"only tweaked a little".
+
+| Colour | Meaning |
+|---|---|
+| red | element **removed** in the new revision |
+| green | element **added** in the new revision |
+| violet | element **moved** — same shape at a new position, old and new spot connected |
+| amber | element **changed** in place |
 
 ## Quick start
 
@@ -74,7 +76,7 @@ The package reads as the pipeline it is — each module owns one thing:
 | `revdiff/sheets` | read sheet numbers from title blocks, pair the two sets |
 | `revdiff/raster` | PDF → pixels (pymupdf, lazy import) |
 | `revdiff/pixdiff` | tile-grid pixel diff, hot tiles, merged regions |
-| `revdiff/classify` | git-diff classification of each region (★ the new bit) |
+| `revdiff/classify` | colour classification of each region (the heart of it) |
 | `revdiff/model` | the `revdiff/1` report schema |
 | `revdiff/compare` | the library-level pipeline (CLI and server share it) |
 | `revdiff/upload` | multipart upload parsing (spool + mmap, zero memory pressure) |
@@ -86,7 +88,7 @@ The package reads as the pipeline it is — each module owns one thing:
 measures the ink on both sides (removed has ink only in A, added only in B),
 and when both sides have ink it compares coarse cluster signatures — a
 near-twin at a different position means the element **moved**, and the viewer
-draws a dashed connector between the old and new spot.
+draws a connector between the old and new spot.
 
 ## Options
 
@@ -101,7 +103,7 @@ On the upload page (Advanced options), or as CLI flags:
 - **Title** — a name for the comparison.
 
 In the viewer: per-layer visibility and opacity, red/blue tinting, "A on top /
-B on top" stacking control, flicker (or spacebar), side-by-side, difference
+B on top" stacking control, flicker (or spacebar), side by side, difference
 mode, and filter chips per change type.
 
 ## Claude skill
@@ -114,4 +116,4 @@ Skills (claude.ai), then ask Claude to "compare these two drawing sets".
 
 Based on [drawing_rev_diff](https://github.com/ProcessQualitySolutions/drawing_rev_diff)
 by the qcdatabase.ai team (MIT), extended with a local upload UI for whole
-multi-page sets, git-diff style change classification, and a rebuilt viewer.
+multi-page sets, colour-coded change classification, and a rebuilt viewer.

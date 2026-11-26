@@ -25,19 +25,19 @@
   <span class="group">
     <label><input type="checkbox" id="tint" checked> tint</label>
     <button id="swapBtn" title="which revision is drawn on top">A on top</button>
-    <button id="flicker" title="blink A/B (spacebar)">flicker</button>
+    <button id="flicker" title="blink A and B (spacebar)">Flicker</button>
   </span>
   <span class="group" id="modes">
     <button data-mode="overlay" class="active">Overlay</button>
-    <button data-mode="side">Side-by-side</button>
+    <button data-mode="side">Side by side</button>
     <button data-mode="diff">Difference</button>
   </span>
   <span class="group"><button id="fit">Fit</button></span>
   <span class="group legend">
-    <span class="key"><i class="dot removed"></i>removed</span>
-    <span class="key"><i class="dot added"></i>added</span>
+    <span class="key"><i class="dot removed"></i>taken out</span>
+    <span class="key"><i class="dot added"></i>new</span>
     <span class="key"><i class="dot moved"></i>moved</span>
-    <span class="key"><i class="dot changed"></i>changed</span>
+    <span class="key"><i class="dot changed"></i>edited</span>
   </span>
 </div>
 
@@ -46,7 +46,7 @@
     <div class="pane" id="pane-left"><span class="tag" id="tag-left"></span></div>
     <div class="pane" id="pane-right" style="display:none">
       <span class="tag swatch-b">B</span></div>
-    <span id="hint">wheel = zoom &nbsp; drag = pan &nbsp; space = flicker</span>
+    <span id="hint">wheel = zoom, drag = pan, space = flicker</span>
   </div>
   <aside>
     <div id="counts"></div>

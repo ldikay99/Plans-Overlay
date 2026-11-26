@@ -1,4 +1,4 @@
-/* Sheet viewer behaviour: layers, zoom/pan, git-diff kind chips, zoom-to-region. */
+/* Sheet viewer behaviour: layers, zoom/pan, colour kind chips, zoom-to-region. */
 "use strict";
 
 var CHANGES = DIFF.result.changes.filter(function (c) { return c.location; });

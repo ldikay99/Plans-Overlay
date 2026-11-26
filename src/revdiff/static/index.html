@@ -3,24 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plans Overlay — drawing revision diff</title>
+<title>Plans Overlay — what changed between your drawing revisions</title>
 <link rel="stylesheet" href="/static/base.css">
 <link rel="stylesheet" href="/static/index.css">
 </head>
 <body>
 <header class="topbar">
   <span class="brand"><span class="logo"></span>Plans Overlay</span>
-  <span class="sub">See exactly what changed between two revisions of a drawing set</span>
+  <span class="sub">Every change between two revisions of a drawing set</span>
 </header>
 
 <main>
   <section class="hero">
-    <h1>Every change between two drawing sets, <span class="git-like">git-diff style</span>.</h1>
+    <h1>Drop in both revisions.<br><em>Every change is drawn in colour.</em></h1>
+    <div class="strip"><i></i><i></i><i></i><i></i></div>
     <p class="tagline">
-      <span class="key"><i class="dot removed"></i>red = removed</span>
-      <span class="key"><i class="dot added"></i>green = added</span>
-      <span class="key"><i class="dot moved"></i>purple = moved</span>
-      <span class="key"><i class="dot changed"></i>amber = changed</span>
+      <span class="key"><i class="removed"></i>what was taken out</span>
+      <span class="key"><i class="added"></i>what is new</span>
+      <span class="key"><i class="moved"></i>what moved</span>
+      <span class="key"><i class="changed"></i>what was edited</span>
     </p>
   </section>
 
@@ -30,12 +31,14 @@
     <div class="drops">
       <label class="drop a" id="drop-a">
         <input type="file" name="rev_a" accept="application/pdf,.pdf" required>
+        <div class="glyph"></div>
         <div class="tag">Rev A — previous set</div>
         <div class="hint">Drop the older PDF here, or click to choose</div>
         <div class="file"></div>
       </label>
       <label class="drop b" id="drop-b">
         <input type="file" name="rev_b" accept="application/pdf,.pdf" required>
+        <div class="glyph"></div>
         <div class="tag">Rev B — new set</div>
         <div class="hint">Drop the newer PDF here, or click to choose</div>
         <div class="file"></div>
