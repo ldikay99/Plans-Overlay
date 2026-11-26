@@ -4,6 +4,26 @@ Compare two revisions of a construction drawing set and see exactly what changed
 
 Based on [drawing_rev_diff](https://github.com/ProcessQualitySolutions/drawing_rev_diff) by the qcdatabase.ai team (MIT), extended with a local upload UI for whole multi-page drawing sets.
 
+## Getting started
+
+You need Python 3.9 or newer.
+
+```bash
+git clone https://github.com/lauriyis21-creator/Plans-Overlay.git
+cd Plans-Overlay
+python3 -m venv .venv
+.venv/bin/pip install pymupdf            # Windows: .venv\Scripts\pip install pymupdf
+.venv/bin/python tests/smoke_test.py     # should end with "All checks passed."
+.venv/bin/python scripts/serve.py --open # opens http://127.0.0.1:8765
+```
+
+Drop the **older** set in **Rev A** (red) and the **newer** set in **Rev B**
+(blue), click **Compare**. Stop the server with Ctrl+C.
+
+To use it as a Claude skill, unzip `plans_overlay.skill` into
+`~/.claude/skills/` (Claude Code) or upload it under Settings → Capabilities →
+Skills (claude.ai), and ask Claude to "compare these two drawing sets".
+
 ## Original tool: drawing-rev-diff — Drawing Revision Overlay Diff
 
 *Developed by the [qcdatabase.ai](https://qcdatabase.ai) team.*

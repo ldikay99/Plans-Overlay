@@ -1,14 +1,14 @@
-"""Package the drawing-rev-diff skill into a distributable .skill archive.
+"""Package the Plans Overlay skill into a distributable .skill archive.
 
 A .skill file is a zip archive with every skill file nested under a single
-top-level ``drawing_rev_diff/`` folder, so unzipping yields a ready-to-use
+top-level ``plans_overlay/`` folder, so unzipping yields a ready-to-use
 skill directory with SKILL.md at its root.
 
 Note: example PDFs are part of the skill (the worked example the automated
 tests stage from), so ``.pdf`` is deliberately NOT excluded here.
 
 Usage:
-    python package.py              # writes ./drawing_rev_diff.skill
+    python package.py              # writes ./plans_overlay.skill
     python package.py -o out.skill
 """
 
@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
-SKILL_NAME = "drawing_rev_diff"
+SKILL_NAME = "plans_overlay"
 DEFAULT_OUTPUT = REPO_ROOT / f"{SKILL_NAME}.skill"
 
 EXCLUDE_RELPATHS = {

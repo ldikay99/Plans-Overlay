@@ -24,12 +24,11 @@ from __future__ import annotations
 import argparse
 import atexit
 import contextlib
-import email.parser
-import email.policy
 import html
 import base64
 import io
 import json
+import mmap
 import os
 import re
 import shutil
@@ -78,26 +77,69 @@ def _safe_name(filename: str, fallback: str) -> str:
     return name
 
 
-def parse_form(content_type: str, body: bytes) -> tuple[dict, dict]:
-    """Parse multipart/form-data into ({field: str}, {field: (filename, bytes)})."""
-    if not content_type.lower().startswith("multipart/form-data"):
+def parse_upload(content_type: str, rfile, length: int,
+                 spool_dir: Path) -> tuple[dict, dict]:
+    """Stream a multipart/form-data body to disk and split it into parts.
+
+    Returns ({field: str}, {field: (filename, path_on_disk)}). Uploads are
+    drawing sets of 100+ MB, so nothing is held in memory: the body is
+    spooled to a file in 1 MB chunks and the parts are located with mmap.
+    """
+    match = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', content_type, re.I)
+    if not content_type.lower().startswith("multipart/form-data") or not match:
         raise UploadError("expected a multipart/form-data upload")
-    head = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode()
-    message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(head + body)
-    if not message.is_multipart():
-        raise UploadError("malformed upload")
-    fields, files = {}, {}
-    for part in message.iter_parts():
-        name = part.get_param("name", header="content-disposition")
-        if not name:
-            continue
-        payload = part.get_payload(decode=True) or b""
-        filename = part.get_filename()
-        if filename is not None:
-            if payload:
-                files[name] = (filename, payload)
-        else:
-            fields[name] = payload.decode("utf-8", "replace").strip()
+    delim = b"--" + (match.group(1) or match.group(2)).encode("latin-1")
+    spool_dir.mkdir(parents=True, exist_ok=True)
+    spool = spool_dir / f"{uuid.uuid4().hex}.upload"
+    fields: dict = {}
+    files: dict = {}
+    try:
+        with spool.open("wb") as fh:
+            remaining = length
+            while remaining:
+                chunk = rfile.read(min(1 << 20, remaining))
+                if not chunk:
+                    raise UploadError("the upload was interrupted")
+                fh.write(chunk)
+                remaining -= len(chunk)
+        with spool.open("rb") as fh, \
+                mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            pos = mm.find(delim)
+            if pos < 0:
+                raise UploadError("malformed upload")
+            while True:
+                pos += len(delim)
+                if mm[pos:pos + 2] == b"--":  # closing delimiter
+                    break
+                if mm[pos:pos + 2] == b"\r\n":
+                    pos += 2
+                head_end = mm.find(b"\r\n\r\n", pos)
+                if head_end < 0:
+                    raise UploadError("malformed upload")
+                headers = mm[pos:head_end].decode("utf-8", "replace")
+                start = head_end + 4
+                stop = mm.find(b"\r\n" + delim, start)
+                if stop < 0:
+                    raise UploadError("malformed upload (truncated)")
+                name = re.search(r'\bname="([^"]*)"', headers)
+                filename = re.search(r'\bfilename="([^"]*)"', headers)
+                if name and filename:
+                    if stop > start:
+                        part = spool_dir / f"{uuid.uuid4().hex}.part"
+                        with part.open("wb") as out:
+                            for off in range(start, stop, 1 << 22):
+                                out.write(mm[off:min(off + (1 << 22), stop)])
+                        files[name.group(1)] = (filename.group(1), part)
+                elif name:
+                    fields[name.group(1)] = mm[start:stop].decode(
+                        "utf-8", "replace").strip()
+                pos = stop + 2
+    except Exception:
+        for _, part in files.values():
+            part.unlink(missing_ok=True)
+        raise
+    finally:
+        spool.unlink(missing_ok=True)
     return fields, files
 
 
@@ -136,6 +178,26 @@ class Run:
         self.dir = RUNS_ROOT / run_id
         self.path_a, self.path_b = path_a, path_b
         self.options = options
+        self.title = options["title"] or f"{path_a.stem} vs {path_b.stem}"
+        # Reading every title block takes ~10-20 s on a large set: do it in
+        # the background and show a "preparing" page meanwhile.
+        self.ready = threading.Event()
+        self.prep_error: str | None = None
+        threading.Thread(target=self._prepare, name=f"run-{run_id[:8]}",
+                         daemon=True).start()
+
+    def _prepare(self) -> None:
+        try:
+            self._plan()
+        except Exception as exc:
+            self.prep_error = f"could not read the PDFs: {exc}"
+            self.ready.set()
+            return
+        self.ready.set()
+        self._work()
+
+    def _plan(self) -> None:
+        path_a, path_b, options = self.path_a, self.path_b, self.options
         plan = sheets.plan_pairs(path_a, path_b, options["match"])
         self.method = plan["method"]
         self.items = plan["items"]
@@ -153,9 +215,6 @@ class Run:
         self.done = [threading.Event() for _ in range(self.count)]
         self.wanted: list[int] = []
         self.cv = threading.Condition()
-        self.title = options["title"] or f"{path_a.stem} vs {path_b.stem}"
-        threading.Thread(target=self._work, name=f"run-{run_id[:8]}",
-                         daemon=True).start()
 
     def out_dir(self, page: int) -> Path:
         return self.dir / "out" / f"p{page}"
@@ -294,11 +353,13 @@ class Run:
 
 
 def start_run(fields: dict, files: dict) -> Run:
+    """files: {field: (filename, path_on_disk)} from parse_upload."""
     for key, label in (("rev_a", "Rev A"), ("rev_b", "Rev B")):
         if key not in files:
             raise UploadError(f"{label}: choose a PDF file")
-        if not files[key][1].lstrip()[:5].startswith(b"%PDF"):
-            raise UploadError(f"{label}: {files[key][0]} is not a PDF")
+        with files[key][1].open("rb") as fh:
+            if not fh.read(1024).lstrip().startswith(b"%PDF"):
+                raise UploadError(f"{label}: {files[key][0]} is not a PDF")
     options = {
         "threshold": _number(fields, "threshold", pixdiff.DEFAULT_THRESHOLD, 1, 255),
         "dpi": _number(fields, "dpi", raster.DEFAULT_DIFF_DPI, 36, 300),
@@ -309,10 +370,10 @@ def start_run(fields: dict, files: dict) -> Run:
     run_id = uuid.uuid4().hex
     paths = []
     for key, sub in (("rev_a", "a"), ("rev_b", "b")):
-        filename, data = files[key]
+        filename, part = files[key]
         target = RUNS_ROOT / run_id / sub / _safe_name(filename, f"rev_{sub}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        os.replace(part, target)
         paths.append(target)
     return _launch(run_id, paths[0], paths[1], options)
 
@@ -387,6 +448,10 @@ PAGE_STYLE = """
            border-radius: 6px; background: #1f618d; color: #fff; cursor: pointer; }
   button:disabled { opacity: .55; cursor: progress; }
   #status { font-size: 13px; color: #4a5a68; }
+  #bar { height: 6px; background: #dde2e6; border-radius: 3px; margin-top: 12px;
+         overflow: hidden; display: none; }
+  #bar.on { display: block; }
+  #bar div { height: 100%; width: 0; background: #1f618d; transition: width .2s; }
   .error { background: #fdecea; border: 1px solid #e6b0aa; color: #922b21;
            border-radius: 8px; padding: 10px 14px; margin-bottom: 18px;
            font-size: 13px; }
@@ -443,6 +508,7 @@ __ERROR__
     <button type="submit" id="go">Compare</button>
     <span id="status"></span>
   </div>
+  <div id="bar"><div></div></div>
 </form>
 </main>
 <script>
@@ -464,12 +530,44 @@ document.querySelectorAll(".drop").forEach(function (drop) {
   });
   show();
 });
-document.getElementById("form").addEventListener("submit", function () {
+var form = document.getElementById("form");
+form.addEventListener("submit", function (e) {
   var go = document.getElementById("go");
+  var msg = document.getElementById("status");
+  var bar = document.getElementById("bar");
   go.disabled = true;
-  go.textContent = "Uploading…";
-  document.getElementById("status").textContent =
-    "Uploading both sets — large sets take a moment.";
+  go.textContent = "Uploading\u2026";
+  msg.textContent = "Uploading both sets\u2026";
+  if (!window.XMLHttpRequest || !window.FormData) return;  /* plain form post */
+  e.preventDefault();
+  function mb(n) { return (n / 1048576).toFixed(0); }
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", form.getAttribute("action"));
+  bar.classList.add("on");
+  xhr.upload.onprogress = function (ev) {
+    if (!ev.lengthComputable) return;
+    var pct = Math.round(ev.loaded * 100 / ev.total);
+    bar.firstElementChild.style.width = pct + "%";
+    msg.textContent = "Uploading\u2026 " + pct + "% (" + mb(ev.loaded) + " of " +
+      mb(ev.total) + " MB)";
+  };
+  xhr.upload.onload = function () {
+    bar.firstElementChild.style.width = "100%";
+    msg.textContent = "Upload complete \u2014 opening the comparison\u2026";
+  };
+  xhr.onload = function () {
+    if (xhr.status === 200 && xhr.responseURL &&
+        xhr.responseURL.indexOf("/result/") >= 0) {
+      window.location.href = xhr.responseURL;
+    } else {  /* validation error: show the server's page with its message */
+      document.open(); document.write(xhr.responseText); document.close();
+    }
+  };
+  xhr.onerror = function () {
+    go.disabled = false; go.textContent = "Compare"; bar.classList.remove("on");
+    msg.textContent = "Upload failed \u2014 is the Plans Overlay server still running?";
+  };
+  xhr.send(new FormData(form));
 });
 window.addEventListener("pageshow", function () {
   var go = document.getElementById("go");
@@ -892,6 +990,15 @@ def upload_page(error: str = "") -> bytes:
     return page.encode("utf-8")
 
 
+def preparing_page(run: Run) -> bytes:
+    body = (f"Reading the sheet numbers of {run.path_a.name} and "
+            f"{run.path_b.name} to pair the sheets. Large sets take 10\u201330 "
+            "seconds; this page opens the comparison by itself.")
+    page = notice_page("Preparing the comparison\u2026", body)
+    refresh = '<meta http-equiv="refresh" content="1">'
+    return page.replace(b"<head>", b"<head>" + refresh.encode(), 1)
+
+
 def set_page(run: Run, start: int, manual: tuple[int, int] | None = None) -> bytes:
     init = json.dumps({"a": manual[0], "b": manual[1]}) if manual else "null"
     page = (
@@ -989,10 +1096,17 @@ class Handler(BaseHTTPRequestHandler):
                                           "(results are cleared when the server "
                                           "restarts)."), HTTPStatus.NOT_FOUND)
         rest = parts[2:]
+        if rest in ([], [""]) and not url.path.endswith("/"):
+            return self._send(HTTPStatus.MOVED_PERMANENTLY, b"", "text/plain",
+                              {"Location": url.path + "/"})
+        if not run.ready.is_set():
+            if rest in ([], [""]):
+                return self._html(preparing_page(run))
+            return self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"still preparing",
+                              "text/plain", {"Retry-After": "1"})
+        if run.prep_error:
+            return self._html(upload_page(run.prep_error), HTTPStatus.BAD_REQUEST)
         if rest in ([], [""]):
-            if not url.path.endswith("/"):  # keep relative links working
-                return self._send(HTTPStatus.MOVED_PERMANENTLY, b"", "text/plain",
-                                  {"Location": url.path + "/"})
             query = parse_qs(url.query)
             try:
                 start = int(query.get("p", ["1"])[0])
@@ -1065,13 +1179,18 @@ class Handler(BaseHTTPRequestHandler):
             limit = MAX_UPLOAD_BYTES // (1024 * 1024)
             return self._html(upload_page(f"Upload too large (limit {limit} MB)."),
                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-        body = self.rfile.read(length)
+        files: dict = {}
         try:
-            fields, files = parse_form(self.headers.get("Content-Type", ""), body)
+            fields, files = parse_upload(self.headers.get("Content-Type", ""),
+                                         self.rfile, length, RUNS_ROOT / "uploads")
             run = start_run(fields, files)
         except (UploadError, RevDiffError) as exc:
+            for _, part in files.values():
+                part.unlink(missing_ok=True)
             return self._html(upload_page(str(exc)), HTTPStatus.BAD_REQUEST)
         except Exception as exc:
+            for _, part in files.values():
+                part.unlink(missing_ok=True)
             self.log_error("upload failed: %r", exc)
             return self._html(upload_page(f"Upload failed: {exc}"),
                               HTTPStatus.INTERNAL_SERVER_ERROR)
