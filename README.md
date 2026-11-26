@@ -57,7 +57,14 @@ suggest they're reversed you get a warning and a **⇄ Swap A/B** button.
 The result page shows one sheet at a time in the overlay viewer with
 **Prev / Next** buttons, a slider, arrow keys (← →), "changed ◀◀ / ▶▶" jumps
 that skip unchanged sheets, and a sheet strip coloured by severity (red =
-high, orange = changes, green = none, purple = added/removed). Sheets are
+high, orange = changes, green = none, purple = added/removed). 
+**🔍 Pick sheets** opens a manual picker: every page of set A in one dropdown
+and every page of set B in another (labelled with page and sheet number, each
+with a filter box — type `A-21` to narrow it), so you can overlay any sheet of
+A against any sheet of B; **Back to matched** returns to the automatic
+pairing. Manual pairs are cached and keep their URL (`?a=44&b=46`) on reload.
+
+Sheets are
 processed in the background; jumping ahead moves that sheet to the front of
 the queue. Downloads: per-sheet `diff.json` and an
 all-sheets `summary.txt`. Binds to localhost only; results are cleared when
