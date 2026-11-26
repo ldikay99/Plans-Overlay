@@ -154,8 +154,9 @@ def render_sheet_page(run: runs.Run, page: int) -> bytes:
         return notice_page(f"{name} could not be compared", info["error"])
     result = json.loads((out / "diff.json").read_text(encoding="utf-8"))
     tiles = json.loads((out / "tiles.json").read_text(encoding="utf-8"))
+    run_base = f"/result/{run.id}/"
     page_html = viewer.build_viewer_html(
-        result, f"p/{page}/a.png", f"p/{page}/b.png", tiles,
+        result, f"{run_base}p/{page}/a.png", f"{run_base}p/{page}/b.png", tiles,
         f"{run.title} — {name}", base_url="/",
     )
     return (page_html + _nav_forward()).encode("utf-8")
@@ -167,9 +168,10 @@ def render_custom_page(run: runs.Run, page_a: int, page_b: int) -> bytes:
     tiles = json.loads((out / "tiles.json").read_text(encoding="utf-8"))
     name_a = run.nums_a[page_a - 1] or f"p{page_a}"
     name_b = run.nums_b[page_b - 1] or f"p{page_b}"
+    run_base = f"/result/{run.id}/"
     page_html = viewer.build_viewer_html(
-        result, f"custom.json/a.png?a={page_a}&b={page_b}",
-        f"custom.json/b.png?a={page_a}&b={page_b}", tiles,
+        result, f"{run_base}custom.json/a.png?a={page_a}&b={page_b}",
+        f"{run_base}custom.json/b.png?a={page_a}&b={page_b}", tiles,
         f"{run.title} — A {name_a} vs B {name_b}", base_url="/",
     )
     return (page_html + _nav_forward()).encode("utf-8")
@@ -305,8 +307,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(HTTPStatus.BAD_REQUEST,
                                   b"a and b must be valid pages", "text/plain")
             try:
+                out = run.custom(*pair)
+                if url.path.endswith("/a.png") or url.path.endswith("/b.png"):
+                    which = "a.png" if url.path.endswith("/a.png") else "b.png"
+                    target = out / which
+                    if target.is_file():
+                        return self._send(HTTPStatus.OK, target.read_bytes(),
+                                          "image/png")
+                    return self._not_found()
                 if rest == ["custom.json"]:
-                    out = run.custom(*pair)
                     return self._send(HTTPStatus.OK,
                                       (out / "diff.json").read_bytes(),
                                       "application/json; charset=utf-8")

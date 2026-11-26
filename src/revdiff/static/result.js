@@ -1,9 +1,10 @@
-/* Set viewer behaviour: strip, polling, navigation, manual pair picker. */
+/* Set viewer behaviour: strip, polling, navigation, manual pair picker.
+   Config comes from window.REVDIFF, set inline by the server-rendered page. */
 "use strict";
 
-var COUNT = __COUNT__;
-var START = __START__;
-var INIT_MANUAL = __INIT_MANUAL__;
+var COUNT = window.REVDIFF.count;
+var START = window.REVDIFF.start;
+var INIT_MANUAL = window.REVDIFF.manual;
 var runStatus = null;
 var manual = null;  /* {a, b} while a hand-picked pair is shown */
 var current = START;
