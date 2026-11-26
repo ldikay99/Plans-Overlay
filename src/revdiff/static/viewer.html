@@ -15,29 +15,33 @@
     vs <span class="swatch-b">B __B_LABEL__</span></span>
 </header>
 
+<!-- what you are looking at, in one sentence -->
+<div id="explain">
+  <span id="explainText"></span>
+</div>
+
 <div id="toolbar">
-  <span class="group layers">
+  <span class="group" id="modes">
+    <button data-mode="what" class="active" title="Clean sheet with the changes highlighted and numbered">What changed</button>
+    <button data-mode="overlay" title="Both revisions superimposed on a light table: red was only in A, blue is new in B">Overlay</button>
+    <button data-mode="side" title="Old revision on the left, new one on the right">Side by side</button>
+    <button data-mode="diff" title="Blank sheet showing only the changed pixels">Difference</button>
+  </span>
+  <span class="group" id="viewmodes" style="display:none">
     <label class="swatch-a"><input type="checkbox" id="vis-a" checked> A</label>
     <input type="range" id="op-a" min="0" max="100" value="100" title="Rev A opacity">
     <label class="swatch-b"><input type="checkbox" id="vis-b" checked> B</label>
     <input type="range" id="op-b" min="0" max="100" value="60" title="Rev B opacity">
-  </span>
-  <span class="group">
     <label><input type="checkbox" id="tint" checked> tint</label>
     <button id="swapBtn" title="which revision is drawn on top">A on top</button>
     <button id="flicker" title="blink A and B (spacebar)">Flicker</button>
   </span>
-  <span class="group" id="modes">
-    <button data-mode="overlay" class="active">Overlay</button>
-    <button data-mode="side">Side by side</button>
-    <button data-mode="diff">Difference</button>
-  </span>
   <span class="group"><button id="fit">Fit</button></span>
   <span class="group legend">
-    <span class="key"><i class="dot removed"></i>taken out</span>
-    <span class="key"><i class="dot added"></i>new</span>
-    <span class="key"><i class="dot moved"></i>moved</span>
-    <span class="key"><i class="dot changed"></i>edited</span>
+    <span class="key" title="existed in Rev A, deleted in Rev B"><i class="dot removed"></i>taken out</span>
+    <span class="key" title="only exists in Rev B"><i class="dot added"></i>new</span>
+    <span class="key" title="same element, new position"><i class="dot moved"></i>moved</span>
+    <span class="key" title="edited in place"><i class="dot changed"></i>edited</span>
   </span>
 </div>
 
@@ -46,13 +50,19 @@
     <div class="pane" id="pane-left"><span class="tag" id="tag-left"></span></div>
     <div class="pane" id="pane-right" style="display:none">
       <span class="tag swatch-b">B</span></div>
-    <span id="hint">wheel = zoom, drag = pan, space = flicker</span>
+    <span id="hint">scroll = zoom, drag = move, click a change to jump to it</span>
   </div>
   <aside>
     <div id="counts"></div>
     <div id="kindchips"></div>
     <div id="list"></div>
   </aside>
+</div>
+
+<!-- floating card explaining the selected change -->
+<div id="callout" class="callout">
+  <button id="calloutClose" title="close">×</button>
+  <div id="calloutBody"></div>
 </div>
 
 <script>

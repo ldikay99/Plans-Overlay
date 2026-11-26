@@ -1,10 +1,19 @@
-/* Sheet viewer: warm light-table with colour-coded changes. */
+/* Sheet viewer: the sheet reads clean; the changes tell the story. */
 
 body { height: 100vh; display: flex; flex-direction: column; }
 
 .topbar .sub.strong { font-weight: 700; color: var(--text); font-size: 14px; }
 .swatch-a { color: var(--swatch-a); font-weight: 700; }
 .swatch-b { color: var(--swatch-b); font-weight: 700; }
+
+/* the one-line explanation strip */
+#explain {
+  padding: 8px 18px; background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px; color: var(--text);
+}
+#explain b { color: var(--accent-dark); }
+#explain .sep { color: var(--text-faint); margin: 0 6px; }
 
 #toolbar {
   padding: 9px 18px; background: var(--bg-raised);
@@ -17,8 +26,10 @@ body { height: 100vh; display: flex; flex-direction: column; }
                  user-select: none; white-space: nowrap; }
 #toolbar input[type=range] { width: 70px; }
 #toolbar button { font-size: 12px; padding: 4px 12px; }
-#toolbar .legend { margin-left: auto; font-size: 11.5px; color: var(--text-dim); }
-#toolbar .legend .key { display: inline-flex; align-items: center; gap: 4px; }
+#toolbar .legend { margin-left: auto; font-size: 11.5px; color: var(--text-dim);
+                    cursor: help; }
+#toolbar .legend .key { display: inline-flex; align-items: center; gap: 4px;
+                        border-bottom: 1px dotted var(--text-faint); }
 
 #main { flex: 1; display: flex; min-height: 0; }
 #stage { flex: 1; overflow: hidden; cursor: grab; background: #efeadf;
@@ -38,9 +49,25 @@ body { height: 100vh; display: flex; flex-direction: column; }
 .world img.tinted-b { filter: grayscale(1) brightness(1.02) sepia(1)
                        saturate(8) hue-rotate(175deg); }
 .world img.blend { mix-blend-mode: multiply; }
-.world canvas { position: absolute; top: 0; left: 0; }
+.world canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
 
-/* moved-element connector, drawn between the old and new position */
+/* what-changed mode: the B sheet reads normally, change boxes on top */
+.world img.sheet-b-clean { filter: none; }
+/* what-changed mode: the A sheet shows as a soft ghost where it differs */
+.world img.sheet-a-ghost { filter: grayscale(1) opacity(.35); }
+
+/* numbered marker on each change region */
+.change-marker {
+  position: absolute; z-index: 5; pointer-events: none;
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font: 700 11px/1 'Segoe UI', sans-serif; color: #fff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+}
+.change-marker.selected { outline: 2px solid #fff; }
+
+/* moved-element connector */
 .world .moved-link { position: absolute; height: 0; border-top: 2px dashed
                      var(--moved); transform-origin: 0 0; z-index: 2;
                      pointer-events: none; }
@@ -52,13 +79,13 @@ body { height: 100vh; display: flex; flex-direction: column; }
                    100% { box-shadow: 0 0 0 18px rgba(212,87,43,0); } }
 
 #hint { position: absolute; bottom: 8px; left: 10px; font-size: 11px;
-        color: #8b8474; z-index: 4; background: rgba(255,255,255,.7);
+        color: #8b8474; z-index: 4; background: rgba(255,255,255,.75);
         padding: 1px 8px; border-radius: 8px; }
 
-aside { width: 320px; border-left: 1px solid var(--line);
+aside { width: 330px; border-left: 1px solid var(--line);
         background: var(--bg-raised);
         display: flex; flex-direction: column; min-height: 0; }
-#counts { padding: 11px 16px; font-size: 12.5px;
+#counts { padding: 11px 16px; font-size: 13px;
           border-bottom: 1px solid var(--line-soft); color: var(--text-dim); }
 #counts b { color: var(--text); }
 #kindchips { padding: 9px 16px; display: flex; gap: 6px; flex-wrap: wrap;
@@ -75,14 +102,18 @@ aside { width: 320px; border-left: 1px solid var(--line);
                                     border-color: var(--changed); color: #fff; }
 
 #list { flex: 1; overflow-y: auto; }
-#list .row { padding: 7px 16px; font-size: 12.5px; cursor: pointer;
-             border-bottom: 1px solid var(--line-soft); color: var(--text-dim);
-             transition: background .1s; }
+#list .row { padding: 8px 16px; font-size: 12.5px; cursor: pointer;
+             border-bottom: 1px solid var(--line-soft); color: var(--text);
+             transition: background .1s; display: flex; gap: 8px;
+             align-items: baseline; }
 #list .row:hover { background: var(--bg-panel); }
-#list .row.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-.kind { display: inline-block; width: 64px; font-size: 10.5px; font-weight: 700;
-        text-align: center; border-radius: 8px; margin-right: 6px;
-        padding: 1px 0; }
+#list .row.sel { background: var(--accent-soft);
+                 box-shadow: inset 3px 0 0 var(--accent); }
+#list .num { flex: 0 0 auto; font-weight: 800; font-size: 11px;
+             color: var(--text-faint); min-width: 18px; }
+#list .kind { display: inline-block; flex: 0 0 auto; font-size: 10.5px;
+              font-weight: 700; text-align: center; border-radius: 8px;
+              padding: 1px 7px; }
 .kind.removed { background: var(--removed-soft); color: var(--removed);
                 outline: 1px solid var(--removed); }
 .kind.added { background: var(--added-soft); color: var(--added);
@@ -93,3 +124,20 @@ aside { width: 320px; border-left: 1px solid var(--line);
                 outline: 1px solid var(--changed); }
 .kind.metadata { background: var(--bg-panel); color: var(--text-faint);
                  outline: 1px solid var(--line); }
+#list .what { color: var(--text-dim); }
+
+/* floating explanation card for the selected change */
+.callout {
+  position: absolute; z-index: 9; display: none; max-width: 260px;
+  background: var(--bg-raised); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 14px;
+  box-shadow: 0 8px 30px rgba(43,58,74,.18); font-size: 12.5px;
+}
+.callout.on { display: block; }
+.callout .head { font-weight: 800; margin: 0 24px 4px 0; font-size: 13px; }
+.callout .body { color: var(--text-dim); line-height: 1.45; }
+.callout button {
+  position: absolute; top: 6px; right: 6px; border: 0; background: none;
+  font-size: 16px; color: var(--text-faint); cursor: pointer; padding: 2px 6px;
+}
+.callout button:hover { color: var(--text); }
