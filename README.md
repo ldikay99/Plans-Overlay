@@ -39,13 +39,27 @@ rev A and the new set as rev B, and click **Compare**:
 python scripts/serve.py --open          # http://127.0.0.1:8765
 ```
 
-Every page is compared against the same page number in the other set (same
-pipeline as `diff.py`). The result page shows one sheet at a time in the
-overlay viewer with **Prev / Next** buttons, a slider, arrow keys (← →),
-"changed ◀◀ / ▶▶" jumps that skip unchanged sheets, and a sheet strip coloured
-by severity (red = high, orange = changes, green = none, purple = sheet only
-in one set). Sheets are processed in the background; jumping ahead moves that
-sheet to the front of the queue. Downloads: per-sheet `diff.json` and an
+Sheets are **paired by sheet number**, read from each title block
+(`A-216.00`, `E-110`, `S2.01`…), so sheets added, removed or reordered between
+issues don't throw the rest of the set out of step:
+
+- same number in both sets → compared, even if it moved to another page;
+- only in the new set → shown as **added** (with a preview), only in the old
+  set → **removed**;
+- pages without a readable number (covers, scanned sheets with no text layer)
+  are paired by position within the same gap and flagged to double-check;
+- repeated sheet numbers are flagged.
+
+If most pages have no readable number it falls back to page order (also
+selectable under **Options**). Put the older set in Rev A; if the PDF dates
+suggest they're reversed you get a warning and a **⇄ Swap A/B** button.
+
+The result page shows one sheet at a time in the overlay viewer with
+**Prev / Next** buttons, a slider, arrow keys (← →), "changed ◀◀ / ▶▶" jumps
+that skip unchanged sheets, and a sheet strip coloured by severity (red =
+high, orange = changes, green = none, purple = added/removed). Sheets are
+processed in the background; jumping ahead moves that sheet to the front of
+the queue. Downloads: per-sheet `diff.json` and an
 all-sheets `summary.txt`. Binds to localhost only; results are cleared when
 the server stops.
 

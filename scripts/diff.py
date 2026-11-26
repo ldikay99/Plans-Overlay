@@ -50,16 +50,21 @@ def run(args: argparse.Namespace) -> int:
     out_dir = args.out
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    page_a = args.page
+    page_b = getattr(args, "page_b", None) or args.page
     sha_a, sha_b = raster.sha256_file(path_a), raster.sha256_file(path_b)
     changes: list[dict] = []
-    identical = sha_a == sha_b
+    identical = sha_a == sha_b and page_a == page_b
 
-    pages_a, wa_pt, ha_pt = raster.pdf_info(path_a)
-    pages_b, wb_pt, hb_pt = raster.pdf_info(path_b)
-    if args.page > 1 and (args.page > pages_a or args.page > pages_b):
+    pages_a = raster.pdf_info(path_a)[0]
+    pages_b = raster.pdf_info(path_b)[0]
+    if not 1 <= page_a <= pages_a or not 1 <= page_b <= pages_b:
         raise RevDiffError(
-            f"--page {args.page} out of range (A has {pages_a}, B has {pages_b})"
+            f"page out of range (A p{page_a} of {pages_a}, B p{page_b} of {pages_b})"
         )
+    # Size the compared pages themselves: sets often mix sheet sizes.
+    wa_pt, ha_pt = raster.page_size(path_a, page_a)
+    wb_pt, hb_pt = raster.page_size(path_b, page_b)
 
     # Match B's pixel width to A's at both DPIs so overlays line up.
     width_ratio = wa_pt / wb_pt if wb_pt else 1.0
@@ -67,8 +72,8 @@ def run(args: argparse.Namespace) -> int:
     aspect_b = hb_pt / wb_pt if wb_pt else 1.0
     aspect_mismatch = abs(aspect_a - aspect_b) / aspect_a > 0.01 if aspect_a else False
 
-    display_a = raster.render_page(path_a, args.page, args.render_dpi, gray=False)
-    display_b = raster.render_page(path_b, args.page, args.render_dpi * width_ratio,
+    display_a = raster.render_page(path_a, page_a, args.render_dpi, gray=False)
+    display_b = raster.render_page(path_b, page_b, args.render_dpi * width_ratio,
                                    gray=False)
 
     if identical:
@@ -76,8 +81,8 @@ def run(args: argparse.Namespace) -> int:
             len(changes) + 1, "files are byte-identical (same sha256)", "low"))
         regions, hot, cols_rows = [], set(), (0, 0)
     else:
-        gray_a = raster.render_page(path_a, args.page, args.dpi, gray=True)
-        gray_b = raster.render_page(path_b, args.page, args.dpi * width_ratio,
+        gray_a = raster.render_page(path_a, page_a, args.dpi, gray=True)
+        gray_b = raster.render_page(path_b, page_b, args.dpi * width_ratio,
                                     gray=True)
         cols, rows, deltas = pixdiff.tile_deltas(gray_a, gray_b, args.tile)
         cols_rows = (cols, rows)
@@ -91,18 +96,19 @@ def run(args: argparse.Namespace) -> int:
             f"page aspect ratios differ (A {wa_pt:.0f}x{ha_pt:.0f} pt, "
             f"B {wb_pt:.0f}x{hb_pt:.0f} pt); only the overlapping region was compared",
             "medium"))
-    if pages_a != pages_b:
+    if pages_a != pages_b and not getattr(args, "set_mode", False):
         changes.append(model.metadata_change(
             len(changes) + 1,
-            f"page counts differ (A {pages_a}, B {pages_b}); compared page {args.page}",
+            f"page counts differ (A {pages_a}, B {pages_b}); "
+            f"compared A p{page_a} with B p{page_b}",
             "medium"))
 
     scale = args.render_dpi / args.dpi  # diff px -> display px
     for region in regions:
         changes.append(model.region_change(len(changes) + 1, region, scale))
 
-    label_a = f"{path_a.name} p{args.page}"
-    label_b = f"{path_b.name} p{args.page}"
+    label_a = f"{path_a.name} p{page_a}"
+    label_b = f"{path_b.name} p{page_b}"
     result = model.build_result(
         a=model.rev_meta(label_a, path_a, sha_a,
                          display_a["width"], display_a["height"]),
@@ -146,6 +152,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-o", "--out", type=Path, default=Path("revdiff_out"))
     parser.add_argument("--page", type=int, default=1,
                         help="1-based page to compare (default 1)")
+    parser.add_argument("--page-b", type=int, default=None,
+                        help="page of B to compare against --page of A "
+                             "(default: same as --page)")
     parser.add_argument("--dpi", type=float, default=raster.DEFAULT_DIFF_DPI,
                         help="pixel-diff resolution (default 150; lower = faster)")
     parser.add_argument("--render-dpi", type=float,

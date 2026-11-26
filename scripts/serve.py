@@ -5,10 +5,13 @@ Usage:
     python serve.py --port 9000 --open
 
 Serves an upload page with two drop zones (rev A = older set, rev B = newer
-set). Every page is compared against the same page number in the other set,
-using the same pipeline as ``diff.py``. The result page shows one sheet at a
-time in the overlay viewer, with previous/next buttons, a slider, a clickable
-sheet strip coloured by how much changed, and arrow-key navigation.
+set). Sheets are paired by the sheet number read from each title block
+(``revdiff.sheets``), so added, removed and moved sheets do not throw the rest
+of the set out of step; page order is the fallback. Each pair goes through the
+same pipeline as ``diff.py``. The result page shows one sheet at a time in
+the overlay viewer, with previous/next buttons, a slider, a clickable sheet
+strip coloured by how much changed, arrow-key navigation, and a Swap A/B
+button for sets uploaded the wrong way round.
 
 Pages are processed in the background, in order; jumping to a page that is
 not ready yet moves it to the front of the queue. Each run lives in a
@@ -24,8 +27,10 @@ import contextlib
 import email.parser
 import email.policy
 import html
+import base64
 import io
 import json
+import os
 import re
 import shutil
 import signal
@@ -42,7 +47,7 @@ from urllib.parse import parse_qs, urlsplit
 import _bootstrap  # noqa: F401
 import diff as diff_cli
 
-from revdiff import RevDiffError, pixdiff, raster
+from revdiff import RevDiffError, pixdiff, raster, sheets
 
 MAX_UPLOAD_BYTES = 600 * 1024 * 1024  # both sets together
 PAGE_WAIT_SECONDS = 900
@@ -113,15 +118,35 @@ def _number(fields: dict, key: str, default: float, low: float, high: float) -> 
 # A comparison run: two uploaded sets, diffed page by page in the background
 # --------------------------------------------------------------------------
 
+def _pdf_date(path: Path) -> str:
+    """Best-effort PDF modification/creation date as YYYYMMDDHHmmSS ('' if none)."""
+    fitz = raster._fitz()
+    with fitz.open(str(path)) as doc:
+        meta = doc.metadata or {}
+    for key in ("modDate", "creationDate"):
+        digits = re.sub(r"\D", "", (meta.get(key) or ""))[:14]
+        if len(digits) >= 8:
+            return digits
+    return ""
+
+
 class Run:
     def __init__(self, run_id: str, path_a: Path, path_b: Path, options: dict):
         self.id = run_id
-        self.dir = path_a.parent.parent
+        self.dir = RUNS_ROOT / run_id
         self.path_a, self.path_b = path_a, path_b
         self.options = options
-        self.pages_a = raster.pdf_info(path_a)[0]
-        self.pages_b = raster.pdf_info(path_b)[0]
-        self.count = max(self.pages_a, self.pages_b)
+        plan = sheets.plan_pairs(path_a, path_b, options["match"])
+        self.method = plan["method"]
+        self.items = plan["items"]
+        self.warnings = list(plan["warnings"])
+        self.pages_a, self.pages_b = plan["pages_a"], plan["pages_b"]
+        date_a, date_b = _pdf_date(path_a), _pdf_date(path_b)
+        if date_a and date_b and date_a[:8] > date_b[:8]:
+            self.warnings.insert(0, "Rev A looks newer than Rev B (PDF dates "
+                                    f"{date_a[:8]} vs {date_b[:8]}) \u2014 if so, "
+                                    "use Swap A/B so red = old and blue = new")
+        self.count = len(self.items)
         self.pages = [{"state": "pending"} for _ in range(self.count)]
         self.done = [threading.Event() for _ in range(self.count)]
         self.wanted: list[int] = []
@@ -132,6 +157,10 @@ class Run:
 
     def out_dir(self, page: int) -> Path:
         return self.dir / "out" / f"p{page}"
+
+    def label(self, page: int) -> str:
+        item = self.items[page - 1]
+        return item["sheet"] or f"sheet {page} (no number)"
 
     # -- scheduling --------------------------------------------------------
     def request(self, page: int) -> None:
@@ -166,22 +195,35 @@ class Run:
             self.pages[page - 1] = self._compute(page)
             self.done[page - 1].set()
 
-    # -- one page ----------------------------------------------------------
+    # -- one pair ----------------------------------------------------------
+    def _render_single(self, path: Path, page_no: int, out: Path) -> None:
+        """Preview of a sheet that exists in one set only."""
+        with DIFF_LOCK:
+            png = raster.render_page(path, page_no, 110, gray=False)["png"]
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sheet.png").write_bytes(png)
+
     def _compute(self, page: int) -> dict:
-        if page > self.pages_a:
-            return {"state": "only-b"}
-        if page > self.pages_b:
-            return {"state": "only-a"}
-        args = argparse.Namespace(
-            inputs=[self.path_a, self.path_b], out=self.out_dir(page), page=page,
-            tile=pixdiff.DEFAULT_TILE, json_only=False, open=False,
-            title=f"{self.title} — sheet {page}", **{
-                k: v for k, v in self.options.items() if k != "title"},
-        )
+        item = self.items[page - 1]
+        out = self.out_dir(page)
         try:
+            if item["b"] is None:
+                self._render_single(self.path_a, item["a"], out)
+                return {"state": "only-a"}
+            if item["a"] is None:
+                self._render_single(self.path_b, item["b"], out)
+                return {"state": "only-b"}
+            args = argparse.Namespace(
+                inputs=[self.path_a, self.path_b], out=out,
+                page=item["a"], page_b=item["b"], set_mode=True,
+                tile=pixdiff.DEFAULT_TILE, json_only=False, open=False,
+                title=f"{self.title} \u2014 {self.label(page)}",
+                threshold=self.options["threshold"], dpi=self.options["dpi"],
+                render_dpi=self.options["render_dpi"],
+            )
             with DIFF_LOCK, contextlib.redirect_stdout(io.StringIO()):
                 diff_cli.run(args)
-            result = json.loads((args.out / "diff.json").read_text(encoding="utf-8"))
+            result = json.loads((out / "diff.json").read_text(encoding="utf-8"))
         except Exception as exc:  # one bad sheet must not stop the set
             return {"state": "error", "error": str(exc) or exc.__class__.__name__}
         regions = [c for c in result["changes"] if c["location"]]
@@ -198,27 +240,33 @@ class Run:
             "title": self.title,
             "a": self.path_a.name, "b": self.path_b.name,
             "pages_a": self.pages_a, "pages_b": self.pages_b,
-            "count": self.count, "pages": self.pages,
+            "method": self.method, "warnings": self.warnings,
+            "count": self.count, "items": self.items, "pages": self.pages,
         }
 
     def combined_summary(self) -> str:
         lines = [f"drawing-rev-diff set comparison: {self.title}",
                  f"A: {self.path_a.name} ({self.pages_a} pages)",
-                 f"B: {self.path_b.name} ({self.pages_b} pages)", ""]
-        for page, info in enumerate(self.pages, start=1):
+                 f"B: {self.path_b.name} ({self.pages_b} pages)",
+                 f"Sheets paired by: {self.method}"]
+        lines += [f"NOTE: {w}" for w in self.warnings]
+        lines.append("")
+        for page, (item, info) in enumerate(zip(self.items, self.pages), start=1):
+            where = f"A p{item['a'] or '-'} / B p{item['b'] or '-'}"
+            head = f"===== {self.label(page)}  ({where}, paired by {item['how']}) ====="
             state = info["state"]
+            lines.append(head)
             if state == "done":
                 summary = self.out_dir(page) / "summary.txt"
-                lines.append(f"===== Sheet {page} =====")
                 lines.append(summary.read_text(encoding="utf-8").rstrip())
             elif state == "only-a":
-                lines.append(f"===== Sheet {page} =====\nonly in A (removed in B)")
+                lines.append("REMOVED: only in A")
             elif state == "only-b":
-                lines.append(f"===== Sheet {page} =====\nonly in B (added in B)")
+                lines.append("ADDED: only in B")
             elif state == "error":
-                lines.append(f"===== Sheet {page} =====\nERROR: {info['error']}")
+                lines.append(f"ERROR: {info['error']}")
             else:
-                lines.append(f"===== Sheet {page} =====\n(not processed yet)")
+                lines.append("(not processed yet)")
             lines.append("")
         return "\n".join(lines)
 
@@ -234,6 +282,7 @@ def start_run(fields: dict, files: dict) -> Run:
         "dpi": _number(fields, "dpi", raster.DEFAULT_DIFF_DPI, 36, 300),
         "render_dpi": _number(fields, "render_dpi", raster.DEFAULT_RENDER_DPI, 50, 300),
         "title": fields.get("title") or None,
+        "match": "order" if fields.get("match") == "order" else "auto",
     }
     run_id = uuid.uuid4().hex
     paths = []
@@ -243,14 +292,34 @@ def start_run(fields: dict, files: dict) -> Run:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         paths.append(target)
+    return _launch(run_id, paths[0], paths[1], options)
+
+
+def _launch(run_id: str, path_a: Path, path_b: Path, options: dict) -> Run:
     try:
-        run = Run(run_id, paths[0], paths[1], options)
+        run = Run(run_id, path_a, path_b, options)
     except Exception as exc:
         shutil.rmtree(RUNS_ROOT / run_id, ignore_errors=True)
         raise UploadError(f"could not open the PDFs: {exc}") from None
     with RUNS_LOCK:
         RUNS[run_id] = run
     return run
+
+
+def swap_run(run: Run) -> Run:
+    """New run with the same two files, A and B exchanged."""
+    run_id = uuid.uuid4().hex
+    paths = []
+    for src, sub in ((run.path_b, "a"), (run.path_a, "b")):
+        target = RUNS_ROOT / run_id / sub / src.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(src, target)
+        except OSError:
+            shutil.copy2(src, target)
+        paths.append(target)
+    options = dict(run.options)  # a custom title stays; the default is rebuilt
+    return _launch(run_id, paths[0], paths[1], options)
 
 
 # --------------------------------------------------------------------------
@@ -325,8 +394,9 @@ __ERROR__
       <div class="file"></div>
     </label>
   </div>
-  <p class="note">Every page is compared against the same page number in the
-    other set, so both PDFs should have their sheets in the same order.</p>
+  <p class="note">Sheets are paired by the sheet number in each title block
+    (A-101, E-110&hellip;), so added, removed or reordered sheets are handled.
+    Put the <b>older</b> set in Rev A and the <b>newer</b> set in Rev B.</p>
   <details>
     <summary>Options</summary>
     <div class="opts">
@@ -338,6 +408,11 @@ __ERROR__
       <label>Viewer DPI (lower = faster)
         <input type="number" name="render_dpi" min="50" max="300"
                value="__RENDER_DPI__"></label>
+      <label>Match sheets by
+        <select name="match" style="font:inherit;padding:5px 8px;border:1px solid #b6bec4;border-radius:5px">
+          <option value="auto" selected>Sheet number (recommended)</option>
+          <option value="order">Page order</option>
+        </select></label>
       <label>Title (optional)
         <input type="text" name="title" maxlength="120"></label>
     </div>
@@ -404,7 +479,7 @@ SET_TEMPLATE = """<!doctype html>
   #nav button:hover:not(:disabled) { background: #3f5970; }
   #nav button:disabled { opacity: .4; cursor: default; }
   #slider { flex: 1; min-width: 160px; accent-color: #f0b429; }
-  #pageLabel { font-variant-numeric: tabular-nums; min-width: 110px;
+  #pageLabel { font-variant-numeric: tabular-nums; min-width: 190px;
                text-align: center; font-weight: 600; }
   #pageInfo { opacity: .85; }
   #strip { display: flex; gap: 1px; height: 12px; }
@@ -421,6 +496,10 @@ SET_TEMPLATE = """<!doctype html>
   .legend { font-size: 11px; opacity: .8; display: flex; gap: 10px; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px;
               margin-right: 3px; vertical-align: -1px; }
+  #warn { font-size: 12px; background: #5a4a14; color: #ffe8a3; border-radius: 4px;
+          padding: 3px 8px; display: none; }
+  #warn.on { display: block; }
+  #swapForm { display: inline; margin: 0; }
   #stage { flex: 1; position: relative; min-height: 0; }
   #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
            background: #d9d9d4; }
@@ -434,6 +513,9 @@ SET_TEMPLATE = """<!doctype html>
     <h1>__TITLE__</h1>
     <span id="pageInfo"></span>
     <span class="spacer">
+      <form id="swapForm" method="post" action="swap">
+        <button type="submit" title="Re-run with Rev A and Rev B exchanged">&#8644; Swap A/B</button>
+      </form>
       <a href="/">&larr; New comparison</a>
       <a id="jsonLink" href="#" download>diff.json (sheet)</a>
       <a href="summary.txt" download>summary.txt (all sheets)</a>
@@ -447,12 +529,13 @@ SET_TEMPLATE = """<!doctype html>
     <button id="prevChg" title="Previous sheet with changes">&#9664;&#9664; changed</button>
     <button id="nextChg" title="Next sheet with changes">changed &#9654;&#9654;</button>
   </div>
+  <div id="warn"></div>
   <div id="strip"></div>
   <div class="line legend">
     <span><i style="background:#e2533f"></i>high-severity changes</span>
     <span><i style="background:#d68a1a"></i>changes</span>
     <span><i style="background:#5e8f6a"></i>no changes</span>
-    <span><i style="background:#9b6bc9"></i>only in one set</span>
+    <span><i style="background:#9b6bc9"></i>sheet added / removed</span>
     <span><i style="background:#4b5d6c"></i>not processed yet</span>
     <span id="progress" style="margin-left:auto"></span>
   </div>
@@ -487,6 +570,11 @@ function hasChanges(p) {
                  s.state === "only-a" || s.state === "only-b");
 }
 
+function sheetName(p) {
+  var it = status && status.items[p - 1];
+  return it && it.sheet ? it.sheet : "Sheet " + p;
+}
+
 function describe(p) {
   var s = status && status.pages[p - 1];
   if (!s) return "";
@@ -495,8 +583,8 @@ function describe(p) {
       if (s.identical) return "identical";
       return s.changes ? s.changes + " changed region(s)" +
         (s.high ? ", " + s.high + " high" : "") : "no changes";
-    case "only-a": return "only in A (removed in B)";
-    case "only-b": return "only in B (added in B)";
+    case "only-a": return "REMOVED in B (only in A)";
+    case "only-b": return "ADDED in B (not in A)";
     case "error": return "error: " + s.error;
     case "running": return "processing…";
     default: return "queued";
@@ -515,14 +603,25 @@ function paintStrip() {
     if (s.state !== "pending" && s.state !== "running") done++;
     if (idx + 1 === current) cls += " cur";
     cell.className = cls;
-    cell.title = "Sheet " + (idx + 1) + " — " + describe(idx + 1);
+    cell.title = sheetName(idx + 1) + " \u2014 " + describe(idx + 1);
   });
   document.getElementById("progress").textContent = done < COUNT
     ? "Processed " + done + " / " + COUNT + " sheets…"
     : "All " + COUNT + " sheets processed";
+  var it = status.items[current - 1];
+  var how = { number: "by sheet number", moved: "by sheet number (moved)",
+              order: "by position", position: "by position \u2014 number unreadable, check it",
+              added: "", removed: "" }[it.how];
   document.getElementById("pageInfo").textContent =
-    status.a + " (" + status.pages_a + " p) vs " + status.b +
-    " (" + status.pages_b + " p) · sheet " + current + ": " + describe(current);
+    "A p" + (it.a || "\u2013") + " \u2194 B p" + (it.b || "\u2013") +
+    (how ? " \u00b7 paired " + how : "") + " \u00b7 " + describe(current);
+  document.getElementById("pageLabel").textContent =
+    sheetName(current) + " \u00b7 " + current + " of " + COUNT;
+  var warn = document.getElementById("warn");
+  var notes = status.warnings.slice();
+  if (status.method === "order") notes.unshift("Sheets paired by page order.");
+  warn.textContent = notes.length ? "\u26a0 " + notes.join("  \u00b7  ") : "";
+  warn.classList.toggle("on", notes.length > 0);
   var anyBefore = false, anyAfter = false;
   for (var p = 1; p <= COUNT; p++) {
     if (!hasChanges(p)) continue;
@@ -550,12 +649,13 @@ function go(p) {
   p = Math.max(1, Math.min(COUNT, p));
   current = p;
   slider.value = p;
-  document.getElementById("pageLabel").textContent = "Sheet " + p + " of " + COUNT;
+  document.getElementById("pageLabel").textContent =
+    (status ? sheetName(p) + " \u00b7 " : "Sheet ") + p + " of " + COUNT;
   document.getElementById("prev").disabled = p <= 1;
   document.getElementById("next").disabled = p >= COUNT;
   document.getElementById("jsonLink").href = "p/" + p + "/diff.json";
   history.replaceState(null, "", "?p=" + p);
-  loading.textContent = "Loading sheet " + p + "…";
+  loading.textContent = "Loading " + (status ? sheetName(p) : "sheet " + p) + "\u2026";
   loading.classList.add("on");
   frame.src = "p/" + p;
   paintStrip();
@@ -579,8 +679,9 @@ document.getElementById("nextChg").addEventListener("click", function () { jumpC
 
 /* Slider: update the label while dragging, load the sheet on release. */
 slider.addEventListener("input", function () {
+  var v = Number(slider.value);
   document.getElementById("pageLabel").textContent =
-    "Sheet " + slider.value + " of " + COUNT;
+    (status ? sheetName(v) + " \u00b7 " : "Sheet ") + v + " of " + COUNT;
 });
 slider.addEventListener("change", function () { go(Number(slider.value)); });
 
@@ -601,6 +702,11 @@ window.addEventListener("message", function (e) {
   }
 });
 
+document.getElementById("swapForm").addEventListener("submit", function () {
+  loading.textContent = "Re-running with A and B swapped\u2026";
+  loading.classList.add("on");
+});
+
 go(current);
 refresh();
 </script></body></html>
@@ -615,7 +721,11 @@ NOTICE_TEMPLATE = """<!doctype html>
         max-width: 560px; text-align: center; font-size: 14px;
         box-shadow: 0 2px 10px rgba(0,0,0,.08); }
   h2 { margin: 0 0 8px; font-size: 17px; }
-</style></head><body><div><h2>__HEAD__</h2>__BODY__</div>__NAV__</body></html>
+  body.img { flex-direction: column; justify-content: flex-start; padding: 16px;
+             gap: 14px; height: auto; min-height: 100vh; box-sizing: border-box; }
+  img { max-width: 100%; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+</style></head><body class="__CLS__"><div><h2>__HEAD__</h2>__BODY__</div>__IMG__
+__NAV__</body></html>
 """
 
 # Forward arrow keys from the per-sheet viewer to the set page.
@@ -653,31 +763,37 @@ def set_page(run: Run, start: int) -> bytes:
     return page.encode("utf-8")
 
 
-def notice_page(head: str, body: str) -> bytes:
+def notice_page(head: str, body: str, png: Path | None = None) -> bytes:
+    img = ""
+    if png is not None and png.is_file():
+        data = base64.b64encode(png.read_bytes()).decode("ascii")
+        img = f'<img alt="sheet preview" src="data:image/png;base64,{data}">'
     return (NOTICE_TEMPLATE
+            .replace("__CLS__", "img" if img else "")
             .replace("__HEAD__", html.escape(head))
             .replace("__BODY__", html.escape(body))
+            .replace("__IMG__", img)
             .replace("__NAV__", NAV_FORWARD)).encode("utf-8")
 
 
 def sheet_page(run: Run, page: int) -> bytes:
+    name = run.label(page)
     if not run.wait(page):
         return notice_page("Still processing",
-                           f"Sheet {page} is taking unusually long. Try again shortly.")
-    info = run.pages[page - 1]
+                           f"{name} is taking unusually long. Try again shortly.")
+    item, info = run.items[page - 1], run.pages[page - 1]
     state = info["state"]
+    preview = run.out_dir(page) / "sheet.png"
     if state == "only-a":
-        return notice_page(f"Sheet {page} is only in Rev A",
-                           f"{run.path_a.name} has {run.pages_a} pages; "
-                           f"{run.path_b.name} has {run.pages_b}. "
-                           "This sheet was removed (or the sets are not in the same order).")
+        return notice_page(f"{name} was removed in Rev B",
+                           f"It is page {item['a']} of {run.path_a.name} and has no "
+                           f"matching sheet in {run.path_b.name}.", preview)
     if state == "only-b":
-        return notice_page(f"Sheet {page} is only in Rev B",
-                           f"{run.path_b.name} has {run.pages_b} pages; "
-                           f"{run.path_a.name} has {run.pages_a}. "
-                           "This sheet was added (or the sets are not in the same order).")
+        return notice_page(f"{name} was added in Rev B",
+                           f"It is page {item['b']} of {run.path_b.name} and has no "
+                           f"matching sheet in {run.path_a.name}.", preview)
     if state == "error":
-        return notice_page(f"Sheet {page} could not be compared", info["error"])
+        return notice_page(f"{name} could not be compared", info["error"])
     text = (run.out_dir(page) / "diff.html").read_text(encoding="utf-8")
     return text.replace("</body>", NAV_FORWARD + "</body>", 1).encode("utf-8")
 
@@ -753,7 +869,21 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self) -> None:  # noqa: N802
-        if urlsplit(self.path).path != "/compare":
+        path = urlsplit(self.path).path
+        parts = path.strip("/").split("/")
+        if (len(parts) == 3 and parts[0] == "result" and parts[2] == "swap"
+                and RUN_ID_RE.match(parts[1])):
+            with RUNS_LOCK:
+                run = RUNS.get(parts[1])
+            if run is None:
+                return self._not_found()
+            try:
+                new = swap_run(run)
+            except UploadError as exc:
+                return self._html(upload_page(str(exc)), HTTPStatus.BAD_REQUEST)
+            return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain",
+                              {"Location": f"/result/{new.id}/"})
+        if path != "/compare":
             return self._not_found()
         try:
             length = int(self.headers.get("Content-Length") or 0)

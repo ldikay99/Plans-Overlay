@@ -42,6 +42,18 @@ def pdf_info(path: Path) -> tuple[int, float, float]:
         return doc.page_count, float(page.rect.width), float(page.rect.height)
 
 
+def page_size(path: Path, page_no: int) -> tuple[float, float]:
+    """(width_pt, height_pt) of one 1-based page, as displayed."""
+    fitz = _fitz()
+    with fitz.open(str(path)) as doc:
+        if not 1 <= page_no <= doc.page_count:
+            raise RevDiffError(
+                f"{path.name}: page {page_no} out of range (1-{doc.page_count})"
+            )
+        rect = doc[page_no - 1].rect
+        return float(rect.width), float(rect.height)
+
+
 def render_page(path: Path, page_no: int, dpi: float, gray: bool) -> dict:
     """Render one page. Returns width/height plus raw samples or PNG bytes.
 
