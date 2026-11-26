@@ -4,9 +4,10 @@
 
 Builds two small drawing sets where rev B inserts a new sheet in the middle
 and changes two sheets, then checks the CLI (diff.py) and the upload server
-(serve.py): sheet-number pairing, change detection, the manual A/B picker,
-Swap A/B, the combined summary, and rejection of a non-PDF upload. Uses only
-the standard library + pymupdf. Exit code 0 = all good.
+(serve.py): sheet-number pairing, git-diff change classification
+(removed/added/moved/changed), the manual A/B picker, Swap A/B, the combined
+summary, and rejection of a non-PDF upload. Uses only the standard library +
+pymupdf. Exit code 0 = all good.
 """
 
 from __future__ import annotations
@@ -129,12 +130,17 @@ def main() -> int:
     check((work / "cli" / "diff.html").is_file(), "diff.py writes diff.html")
     report = json.loads((work / "cli" / "diff.json").read_text(encoding="utf-8"))
     check(len(report["changes"]) > 0, "example pair has detected changes")
+    kinds = {c["kind"] for c in report["changes"] if c["location"]}
+    check("removed" in kinds and "added" in kinds and "moved" in kinds,
+          f"example classified git-diff style (found: {sorted(kinds)})")
+    check((work / "cli" / "a.png").is_file() and
+          (work / "cli" / "b.png").is_file(), "rasters written next to the report")
     out = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "diff.py"), str(path_a), str(path_b),
          "--page", "2", "--page-b", "3", "--json-only", "-o", str(work / "cli2")],
         capture_output=True, text=True)
-    check(out.returncode == 0 and "region-changed" in out.stdout,
-          "diff.py --page-b compares A p2 with B p3")
+    check(out.returncode == 0 and "added" in out.stdout,
+          "diff.py --page-b compares A p2 with B p3 and classifies the door as added")
 
     print("Upload server (scripts/serve.py)")
     port = free_port()
@@ -149,7 +155,9 @@ def main() -> int:
                     break
             except OSError:
                 time.sleep(0.1)
-        check(get(root)[0] == 200, "upload page loads")
+        code, body = get(root)
+        check(code == 200 and b"Plans Overlay" in body, "upload page loads")
+        check(get(root + "static/base.css")[0] == 200, "static assets served")
 
         code, final, _ = post_files(root + "compare", {"rev_a": path_a, "rev_b": path_b})
         check(code == 200 and "/result/" in final, "upload redirects to the result")
@@ -163,14 +171,20 @@ def main() -> int:
         check(it.get("a") == 2 and it.get("b") == 3,
               "A-102 paired across the shift (A p2 <-> B p3)")
         check(pg.get("changes", 0) > 0, "A-102 change detected")
+        check("added" in pg.get("kinds", []), "A-102 new door classified as added")
         check(by_sheet.get("A-104", ({}, {}))[1].get("changes", 0) > 0,
               "A-104 change detected")
+        check("added" in by_sheet.get("A-104", ({}, {}))[1].get("kinds", []),
+              "A-104 new note classified as added")
         check(by_sheet.get("A-103", ({}, {}))[1].get("changes") == 0,
               "A-103 unchanged")
         check(by_sheet.get("A-101", ({}, {}))[1].get("changes") == 0,
               "A-101 unchanged")
-        check(get(base)[0] == 200, "set viewer page loads")
-        check(get(base + "p/3")[0] == 200, "sheet viewer loads")
+        code, body = get(base)
+        check(code == 200 and b"Plans Overlay" in body, "set viewer page loads")
+        code, body = get(base + "p/3")
+        check(code == 200 and b"kindchips" in body, "sheet viewer loads")
+        check(get(base + "p/3/a.png")[0] == 200, "sheet raster served by URL")
         code, body = get(base + "custom?a=1&b=5")
         check(code == 200 and b"A-101" in body and b"A-104" in body,
               "manual pair A-101 vs A-104 renders")

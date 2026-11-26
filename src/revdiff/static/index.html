@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plans Overlay — drawing revision diff</title>
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/index.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><span class="logo"></span>Plans Overlay</span>
+  <span class="sub">See exactly what changed between two revisions of a drawing set</span>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Every change between two drawing sets, <span class="git-like">git-diff style</span>.</h1>
+    <p class="tagline">
+      <span class="key"><i class="dot removed"></i>red = removed</span>
+      <span class="key"><i class="dot added"></i>green = added</span>
+      <span class="key"><i class="dot moved"></i>purple = moved</span>
+      <span class="key"><i class="dot changed"></i>amber = changed</span>
+    </p>
+  </section>
+
+  <div id="error">__ERROR__</div>
+
+  <form id="form" method="post" action="/compare" enctype="multipart/form-data">
+    <div class="drops">
+      <label class="drop a" id="drop-a">
+        <input type="file" name="rev_a" accept="application/pdf,.pdf" required>
+        <div class="tag">Rev A — previous set</div>
+        <div class="hint">Drop the older PDF here, or click to choose</div>
+        <div class="file"></div>
+      </label>
+      <label class="drop b" id="drop-b">
+        <input type="file" name="rev_b" accept="application/pdf,.pdf" required>
+        <div class="tag">Rev B — new set</div>
+        <div class="hint">Drop the newer PDF here, or click to choose</div>
+        <div class="file"></div>
+      </label>
+    </div>
+
+    <p class="note">Sheets are paired by the sheet number in each title block
+      (A-101, E-110…), so added, removed or reordered sheets never throw the
+      set out of step. Put the <b>older</b> set in Rev A and the <b>newer</b>
+      set in Rev B.</p>
+
+    <details>
+      <summary>Advanced options</summary>
+      <div class="opts">
+        <label>Threshold (raise for noisy scans)
+          <input type="number" name="threshold" min="1" max="255" step="1"
+                 value="__THRESHOLD__"></label>
+        <label>Diff DPI (lower = faster)
+          <input type="number" name="dpi" min="36" max="300" value="__DPI__"></label>
+        <label>Viewer DPI (lower = faster)
+          <input type="number" name="render_dpi" min="50" max="300"
+                 value="__RENDER_DPI__"></label>
+        <label>Match sheets by
+          <select name="match">
+            <option value="auto" selected>Sheet number (recommended)</option>
+            <option value="order">Page order</option>
+          </select></label>
+        <label>Title (optional)
+          <input type="text" name="title" maxlength="120"></label>
+      </div>
+    </details>
+
+    <div class="actions">
+      <button type="submit" id="go" class="primary">Compare revisions</button>
+      <span id="status"></span>
+    </div>
+    <div id="bar"><div></div></div>
+  </form>
+</main>
+
+<script src="/static/index.js"></script>
+</body>
+</html>

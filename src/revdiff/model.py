@@ -1,8 +1,10 @@
 """The unified diff result: the ``revdiff/1`` JSON schema.
 
-Documented for humans in ``references/diff_schema.md``. This build produces
-``mode: "pdf"`` results only; the schema reserves the structured change kinds
-(added/removed/moved/changed) for future .weldb and .zipmap modes.
+Documented for humans in ``references/diff_schema.md``. Pixel regions are
+classified git-diff style by ``revdiff.classify``: ``removed`` (only in A),
+``added`` (only in B), ``moved`` (same shape, new position) or ``changed``
+(edited in place). ``region-changed`` remains accepted when reading older
+reports; ``metadata`` entries carry file-level notes.
 """
 
 from __future__ import annotations
@@ -21,9 +23,15 @@ def rev_meta(label: str, source: Path, sha256: str, width: int, height: int) -> 
 
 def region_change(index: int, region: dict, scale: float) -> dict:
     """One pixel-diff region as a change entry, scaled to display pixels."""
+    kind = region.get("kind", "changed")
+    label = region.get(
+        "kind_label",
+        f"changed region ({region['tiles']} tiles, score {region['score']})",
+    )
+    detail = f"{region['tiles']} tiles, score {region['score']}"
     return {
         "id": f"c{index:03d}",
-        "kind": "region-changed",
+        "kind": kind,
         "severity": region["severity"],
         "location": {
             "x": round(region["x"] * scale),
@@ -31,7 +39,7 @@ def region_change(index: int, region: dict, scale: float) -> dict:
             "x2": round(region["x2"] * scale),
             "y2": round(region["y2"] * scale),
         },
-        "label": f"changed region ({region['tiles']} tiles, score {region['score']})",
+        "label": f"{label} ({detail})",
         "score": region["score"],
     }
 

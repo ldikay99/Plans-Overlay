@@ -1,0 +1,138 @@
+/* Plans Overlay — shared design system.
+   One palette, one set of components for every page. */
+
+:root {
+  --bg: #0f1319;
+  --bg-raised: #171d26;
+  --bg-panel: #1c2430;
+  --line: #2a3542;
+  --line-soft: #232d3a;
+  --text: #e8edf4;
+  --text-dim: #9aa8b8;
+  --text-faint: #67748a;
+  --accent: #f0b429;
+  --accent-ink: #131313;
+
+  /* git-diff semantics: the colour IS the message */
+  --removed: #e5534b;   /* red   — was in A, gone in B */
+  --added:   #57ab5a;   /* green — new in B */
+  --moved:   #a371f7;   /* purple — same shape, new position */
+  --changed: #daaa3f;   /* amber — edited in place */
+  --swatch-a: #e5534b;
+  --swatch-b: #4c8dff;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+button, input, select {
+  font: inherit;
+  color: var(--text);
+}
+
+button {
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 16px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+button:hover:not(:disabled) { background: #243044; border-color: #3a4a5e; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+button.primary:hover:not(:disabled) { background: #ffc743; border-color: #ffc743; }
+button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+input[type="range"] { accent-color: var(--accent); }
+
+input[type="text"], input[type="number"], input[type="search"], select {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.topbar {
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--line);
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-height: 54px;
+}
+
+.topbar .brand {
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: .2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.topbar .brand .logo {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: conic-gradient(var(--removed) 0 25%, var(--added) 25% 50%,
+             var(--moved) 50% 75%, var(--changed) 75%);
+  display: inline-block;
+}
+
+.topbar .sub { font-size: 12.5px; color: var(--text-dim); }
+
+.topbar .spacer { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+
+/* legend — the git-diff contract, shown wherever changes appear */
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px;
+          color: var(--text-dim); align-items: center; }
+.legend .key { display: inline-flex; align-items: center; gap: 5px; }
+.legend .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend .dot.removed { background: var(--removed); }
+.legend .dot.added   { background: var(--added); }
+.legend .dot.moved   { background: var(--moved); }
+.legend .dot.changed { background: var(--changed); }
+
+.notice {
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 24px;
+  text-align: center;
+  max-width: 560px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.45);
+}
+
+.error-box {
+  background: rgba(229, 83, 75, .12);
+  border: 1px solid var(--removed);
+  color: #ffb3ae;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 13.5px;
+}

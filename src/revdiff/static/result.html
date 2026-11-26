@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ — Plans Overlay</title>
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/result.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><span class="logo"></span>Plans Overlay</span>
+  <span id="pageTitle" class="sub strong"></span>
+  <span id="pageInfo" class="sub"></span>
+  <span class="spacer">
+    <form id="swapForm" method="post" action="swap" class="inline-form">
+      <button type="submit" title="Re-run with Rev A and Rev B exchanged">⇄ Swap A/B</button>
+    </form>
+    <a href="/" class="btn-link">← New comparison</a>
+    <a id="jsonLink" href="#" download class="btn-link">diff.json</a>
+    <a href="summary.txt" download class="btn-link">summary.txt</a>
+  </span>
+</header>
+
+<nav class="controls">
+  <button id="prev" title="Previous sheet (←)">◀ Prev</button>
+  <input type="range" id="slider" min="1" max="__COUNT__" value="1" aria-label="sheet">
+  <button id="next" title="Next sheet (→)">Next ▶</button>
+  <span id="pageLabel" class="sheet-label"></span>
+  <button id="prevChg" title="Previous sheet with changes">◀◀ changed</button>
+  <button id="nextChg" title="Next sheet with changes">changed ▶▶</button>
+  <button id="pickToggle" title="Overlay any sheet of A with any sheet of B">🔍 Pick sheets</button>
+  <span id="modeTag" class="mode-tag">MANUAL PAIR</span>
+</nav>
+
+<div class="controls pick" id="pick">
+  <span class="swatch-a">A</span>
+  <input id="fa" type="search" placeholder="filter A…" autocomplete="off">
+  <select id="sa" title="Sheet from Rev A"></select>
+  <span class="vs">vs</span>
+  <span class="swatch-b">B</span>
+  <input id="fb" type="search" placeholder="filter B…" autocomplete="off">
+  <select id="sb" title="Sheet from Rev B"></select>
+  <button id="pickGo" class="primary">Overlay</button>
+  <button id="pickBack" title="Return to the automatically matched sheets">Back to matched</button>
+</div>
+
+<div id="warn"></div>
+<div id="strip"></div>
+
+<div class="legend strip-legend">
+  <span class="key"><i class="dot" style="background:#e2533f"></i>high-severity</span>
+  <span class="key"><i class="dot" style="background:#d68a1a"></i>changes</span>
+  <span class="key"><i class="dot" style="background:#5e8f6a"></i>no changes</span>
+  <span class="key"><i class="dot" style="background:#9b6bc9"></i>added / removed sheet</span>
+  <span class="key"><i class="dot" style="background:#4b5d6c"></i>not processed yet</span>
+  <span id="progress" style="margin-left:auto"></span>
+</div>
+
+<div id="stage">
+  <iframe id="frame" title="sheet viewer"></iframe>
+  <div id="loading"></div>
+</div>
+
+<script src="/static/result.js"></script>
+</body>
+</html>

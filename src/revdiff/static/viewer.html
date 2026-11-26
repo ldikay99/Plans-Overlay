@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ — Plans Overlay</title>
+<link rel="stylesheet" href="__BASE__static/base.css">
+<link rel="stylesheet" href="__BASE__static/viewer.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><span class="logo"></span>Plans Overlay</span>
+  <span class="sub strong" id="docTitle">__TITLE__</span>
+  <span class="sub"><span class="swatch-a">A __A_LABEL__</span>
+    vs <span class="swatch-b">B __B_LABEL__</span></span>
+</header>
+
+<div id="toolbar">
+  <span class="group layers">
+    <label class="swatch-a"><input type="checkbox" id="vis-a" checked> A</label>
+    <input type="range" id="op-a" min="0" max="100" value="100" title="Rev A opacity">
+    <label class="swatch-b"><input type="checkbox" id="vis-b" checked> B</label>
+    <input type="range" id="op-b" min="0" max="100" value="60" title="Rev B opacity">
+  </span>
+  <span class="group">
+    <label><input type="checkbox" id="tint" checked> tint</label>
+    <button id="swapBtn" title="which revision is drawn on top">A on top</button>
+    <button id="flicker" title="blink A/B (spacebar)">flicker</button>
+  </span>
+  <span class="group" id="modes">
+    <button data-mode="overlay" class="active">Overlay</button>
+    <button data-mode="side">Side-by-side</button>
+    <button data-mode="diff">Difference</button>
+  </span>
+  <span class="group"><button id="fit">Fit</button></span>
+  <span class="group legend">
+    <span class="key"><i class="dot removed"></i>removed</span>
+    <span class="key"><i class="dot added"></i>added</span>
+    <span class="key"><i class="dot moved"></i>moved</span>
+    <span class="key"><i class="dot changed"></i>changed</span>
+  </span>
+</div>
+
+<div id="main">
+  <div id="stage">
+    <div class="pane" id="pane-left"><span class="tag" id="tag-left"></span></div>
+    <div class="pane" id="pane-right" style="display:none">
+      <span class="tag swatch-b">B</span></div>
+    <span id="hint">wheel = zoom &nbsp; drag = pan &nbsp; space = flicker</span>
+  </div>
+  <aside>
+    <div id="counts"></div>
+    <div id="kindchips"></div>
+    <div id="list"></div>
+  </aside>
+</div>
+
+<script>
+var DIFF = __DIFF_JSON__;
+var IMG_A = "__A_SRC__";
+var IMG_B = "__B_SRC__";
+</script>
+<script src="__BASE__static/viewer.js"></script>
+</body>
+</html>
