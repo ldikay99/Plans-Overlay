@@ -79,13 +79,27 @@ def error_page(error: str) -> bytes:
 
 
 def notice_page(head: str, body: str, img_url: str | None = None) -> bytes:
-    img = (f'<img alt="sheet preview" src="{img_url}" '
-           f'style="max-width:100%;margin-top:14px;border-radius:8px">'
-           if img_url else "")
+    """A full-page explanation; with an image the sheet fills the screen."""
+    if img_url:
+        block = (
+            f'<div class="notice" style="max-width:none;width:100%;height:100%;'
+            f'border-radius:0;display:flex;flex-direction:column;padding:16px">'
+            f'<h2 style="margin:0 0 6px">{html.escape(head)}</h2>'
+            f"<p style='color:#9aa8b8;font-size:13.5px;margin:0 0 10px'>"
+            f"{html.escape(body)}</p>"
+            f'<img alt="sheet" src="{img_url}" '
+            f'style="flex:1;min-height:0;width:100%;object-fit:contain;'
+            f'background:#fff;border-radius:8px"></div>'
+        )
+        # the notice layout centers a card; with the image we drop the centering
+        page = _page(block, f"{head} — Plans Overlay")
+        return page.replace(
+            b"align-items:center;justify-content:center;",
+            b"align-items:stretch;padding:0;", 1)
     block = (f'<div class="notice"><h2 style="margin:0 0 10px">'
              f"{html.escape(head)}</h2>"
              f"<p style='color:#9aa8b8;font-size:14px'>{html.escape(body)}"
-             f"</p>{img}</div>")
+             f"</p></div>")
     page = _page(block, f"{head} — Plans Overlay")
     refresh = b"<meta http-equiv='refresh' content='1'>"
     return page.replace(b"<head>", b"<head>" + refresh, 1)
@@ -140,21 +154,24 @@ def render_sheet_page(run: runs.Run, page: int) -> bytes:
     item, info = run.items[page - 1], run.pages[page - 1]
     state = info["state"]
     out = run.out_dir(page)
+    run_base = f"/result/{run.id}/"
     if state == "only-a":
-        return notice_page(f"{name} was removed in Rev B",
+        return notice_page(f"{name} exists only in Rev A",
                            f"It is page {item['a']} of {run.path_a.name} and has "
-                           f"no matching sheet in {run.path_b.name}.",
-                           f"p/{page}/sheet.png")
+                           f"no matching sheet number in {run.path_b.name}, so "
+                           "there is nothing to compare it against. Here is "
+                           "the sheet itself:",
+                           f"{run_base}p/{page}/sheet.png")
     if state == "only-b":
-        return notice_page(f"{name} was added in Rev B",
-                           f"It is page {item['b']} of {run.path_b.name} and has "
-                           f"no matching sheet in {run.path_a.name}.",
-                           f"p/{page}/sheet.png")
+        return notice_page(f"{name} is new in Rev B",
+                           f"It is page {item['b']} of {run.path_b.name} and was "
+                           f"not in {run.path_a.name}, so there is nothing to "
+                           "compare it against. Here is the sheet itself:",
+                           f"{run_base}p/{page}/sheet.png")
     if state == "error":
         return notice_page(f"{name} could not be compared", info["error"])
     result = json.loads((out / "diff.json").read_text(encoding="utf-8"))
     tiles = json.loads((out / "tiles.json").read_text(encoding="utf-8"))
-    run_base = f"/result/{run.id}/"
     page_html = viewer.build_viewer_html(
         result, f"{run_base}p/{page}/a.png", f"{run_base}p/{page}/b.png", tiles,
         f"{run.title} — {name}", base_url="/",
