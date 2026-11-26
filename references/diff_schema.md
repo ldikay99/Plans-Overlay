@@ -17,24 +17,33 @@
   "changes": [
     {
       "id": "c001",
-      "kind": "region-changed",             // see kinds below
-      "severity": "high",                   // high | medium | low
+      "kind": "moved",                       // see kinds below
+      "severity": "high",                     // high | medium | low
       "location": { "x": 768, "y": 277, "x2": 896, "y2": 469 },  // display px; null for metadata
-      "label": "changed region (10 tiles, score 45.1)",
-      "score": 45.1                         // mean tile intensity delta 0-255; null for metadata
+      "label": "moved element (similar shape, new position) (10 tiles, score 45.1)",
+      "score": 45.1                           // mean tile intensity delta 0-255; null for metadata
     }
   ],
-  "summary": { "region-changed": 8 }        // count per kind
+  "summary": { "moved": 4, "removed": 2, "added": 2 }   // count per kind
 }
 ```
 
 ## Change kinds
 
-| kind | Meaning | Emitted by this build |
+Regions are classified git-diff style by `revdiff.classify`:
+
+| kind | Meaning | How it is detected |
 |---|---|---|
-| `region-changed` | A rectangular area of the raster differs between revisions. | yes (pixel diff) |
-| `metadata` | A file-level observation: identical files, differing page counts, aspect-ratio mismatch. | yes |
-| `added` / `removed` / `moved` / `changed` | Structured item-level changes. | **reserved** for future structured modes (.weldb grid diff, .zipmap item diff) so downstream consumers can already handle them |
+| `removed` | ink in A, none in B — the element was deleted | ink share inside the region is one-sided |
+| `added` | ink in B, none in A — the element is new | ink share inside the region is one-sided |
+| `moved` | same shape at a new position | both sides have ink; a near-twin cluster signature (≥70% similar) sits elsewhere in the region |
+| `changed` | ink on both sides that does not match | anything else: edited text, modified geometry |
+| `region-changed` | legacy kind from earlier builds | accepted when reading old reports; no longer emitted |
+| `metadata` | a file-level observation: identical files, differing page counts, aspect-ratio mismatch | always emitted |
+
+At **set level** (the `items` of `status.json` and the combined summary), the
+pairing itself reports `added` / `removed` / `moved` sheets with a `how`
+field: `number`, `moved`, `order`, `position`.
 
 ## Severity
 
@@ -46,7 +55,8 @@ across different drawing pairs.
 ## Coordinate space
 
 `location` rectangles are in **display raster pixels** of revision A's render
-(`render_dpi`), top-left origin, y down — the same space the embedded viewer
-images use, so a consumer can draw the boxes straight onto `diff.html`'s
-rasters or its own render at the same DPI. Pixel-diff detection runs at
-`diff_dpi` and regions are scaled up by `render_dpi / diff_dpi`.
+(`render_dpi`), top-left origin, y down — the same space the viewer images
+(`a.png` / `b.png`, served next to `diff.json`) use, so a consumer can draw the
+boxes straight onto those rasters or its own render at the same DPI.
+Pixel-diff detection runs at `diff_dpi` and regions are scaled up by
+`render_dpi / diff_dpi`.

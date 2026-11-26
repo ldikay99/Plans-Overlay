@@ -1,103 +1,117 @@
 # Plans Overlay
 
-Compare two revisions of a construction drawing set and see exactly what changed — sheet by sheet, in a light-table overlay viewer you can run locally in the browser.
+**See every change between two revisions of a drawing set — the way git shows you a diff.**
 
-Based on [drawing_rev_diff](https://github.com/ProcessQualitySolutions/drawing_rev_diff) by the qcdatabase.ai team (MIT), extended with a local upload UI for whole multi-page drawing sets.
+Upload the previous set and the new set. Plans Overlay pairs every sheet by its
+title-block number (A-101 ↔ A-101, even when sheets were inserted, removed or
+reordered), then shows each pair in an interactive light-table viewer where
+**the colour tells you what happened**:
 
-## Getting started
+| Colour | Meaning | Like git |
+|---|---|---|
+| 🟥 red | element **removed** in the new revision | deleted lines |
+| 🟩 green | element **added** in the new revision | new lines |
+| 🟪 purple | element **moved** — same shape, new position (drawn with a connector between old and new spot) | a shifted hunk |
+| 🟨 amber | element **changed** in place | edited lines |
 
-You need Python 3.9 or newer.
+![The viewer in action](docs/screenshot-viewer.png)
 
-```bash
-git clone https://github.com/lauriyis21-creator/Plans-Overlay.git
-cd Plans-Overlay
-python3 -m venv .venv
-.venv/bin/pip install pymupdf            # Windows: .venv\Scripts\pip install pymupdf
-.venv/bin/python tests/smoke_test.py     # should end with "All checks passed."
-.venv/bin/python scripts/serve.py --open # opens http://127.0.0.1:8765
-```
-
-Drop the **older** set in **Rev A** (red) and the **newer** set in **Rev B**
-(blue), click **Compare**. Stop the server with Ctrl+C.
-
-To use it as a Claude skill, unzip `plans_overlay.skill` into
-`~/.claude/skills/` (Claude Code) or upload it under Settings → Capabilities →
-Skills (claude.ai), and ask Claude to "compare these two drawing sets".
-
-## Original tool: drawing-rev-diff — Drawing Revision Overlay Diff
-
-*Developed by the [qcdatabase.ai](https://qcdatabase.ai) team.*
-
-An AI-agent **skill** (Claude Code / Claude Agent SDK) that compares two
-revisions of a construction drawing PDF and shows exactly what changed. One
-command produces:
-
-- **`diff.html`** — a throwaway, self-contained overlay viewer: rev A tinted
-  red, rev B tinted blue over a light-table multiply blend, per-layer opacity
-  sliders, flicker/blink mode, side-by-side and difference views, wheel
-  zoom/drag pan, and a ranked change list that zooms to each region.
-- **`diff.json`** — a structured `revdiff/1` change report (regions in
-  display-pixel coordinates, severity-ranked).
-- **`summary.txt`** — the plain-text change list.
-
-Detection is a pure-Python tile-based pixel diff over pymupdf rasters — no
-numpy, no Pillow, no chart or diff libraries.
+No more squinting at two PDFs on top of each other, or flipping tabs to spot
+what the engineer "only tweaked a little". The ranked change list on the right
+jumps straight to each region; severity, filters by change type, overlay /
+side-by-side / difference / flicker modes, wheel zoom and drag pan are all
+built in.
 
 ## Quick start
 
+You need Python 3.9 or newer and one dependency.
+
 ```bash
+git clone https://github.com/ldikay99/Plans-Overlay.git
+cd Plans-Overlay
 pip install pymupdf
-python scripts/diff.py examples/pdf_pair -o out --open
+python tests/smoke_test.py      # ends with "All checks passed."
+python scripts/serve.py --open  # opens http://127.0.0.1:8765
 ```
 
-### Upload UI (whole drawing sets)
+Drop the **older** set in **Rev A** and the **newer** set in **Rev B**, click
+**Compare revisions**. Stop the server with Ctrl+C.
 
-Prefer the browser? Start the local upload page, drop the previous set as
-rev A and the new set as rev B, and click **Compare**:
+![The upload page](docs/screenshot-upload.png)
+
+### CLI instead of the browser
 
 ```bash
-python scripts/serve.py --open          # http://127.0.0.1:8765
+python scripts/diff.py old-set.pdf new-set.pdf -o out
 ```
 
-Sheets are **paired by sheet number**, read from each title block
-(`A-216.00`, `E-110`, `S2.01`…), so sheets added, removed or reordered between
-issues don't throw the rest of the set out of step:
+writes `diff.html` (viewer), `diff.json` (structured `revdiff/1` report),
+`summary.txt` (plain-text change list) and the display rasters into `out/`.
 
-- same number in both sets → compared, even if it moved to another page;
-- only in the new set → shown as **added** (with a preview), only in the old
-  set → **removed**;
-- pages without a readable number (covers, scanned sheets with no text layer)
-  are paired by position within the same gap and flagged to double-check;
-- repeated sheet numbers are flagged.
+## What it detects
 
-If most pages have no readable number it falls back to page order (also
-selectable under **Options**). Put the older set in Rev A; if the PDF dates
-suggest they're reversed you get a warning and a **⇄ Swap A/B** button.
+- **Sheet-level**: added sheets, removed sheets, moved sheets (reordered
+  numbering), sheets with unreadable numbers — all reported before you even
+  look at the drawings.
+- **Sheet contents**: geometry and text changes, classified per region as
+  removed / added / moved / changed, ranked high / medium / low by pixel
+  severity, with zoom-to-region from the change list.
+- **File-level**: byte-identical sets, page-count mismatches, aspect-ratio
+  mismatches, and "Rev A looks newer than Rev B" warnings from the PDF dates.
 
-The result page shows one sheet at a time in the overlay viewer with
-**Prev / Next** buttons, a slider, arrow keys (← →), "changed ◀◀ / ▶▶" jumps
-that skip unchanged sheets, and a sheet strip coloured by severity (red =
-high, orange = changes, green = none, purple = added/removed). 
-**🔍 Pick sheets** opens a manual picker: every page of set A in one dropdown
-and every page of set B in another (labelled with page and sheet number, each
-with a filter box — type `A-21` to narrow it), so you can overlay any sheet of
-A against any sheet of B; **Back to matched** returns to the automatic
-pairing. Manual pairs are cached and keep their URL (`?a=44&b=46`) on reload.
+Detection is a pure-Python tile-based pixel diff over pymupdf rasters — no
+numpy, no Pillow, no chart or diff libraries — and the web UI is plain
+HTML/CSS/JS with no build step.
 
-Sheets are
-processed in the background; jumping ahead moves that sheet to the front of
-the queue. Downloads: per-sheet `diff.json` and an
-all-sheets `summary.txt`. Binds to localhost only; results are cleared when
-the server stops.
+## How it works
 
-See `SKILL.md` for the agent-facing instructions, `references/diff_schema.md`
-for the report format, and `references/viewer_guide.md` for the viewer
-controls.
+![Architecture](docs/architecture.svg)
 
-## License
+The package reads as the pipeline it is — each module owns one thing:
 
-MIT.
+| Module | Responsibility |
+|---|---|
+| `revdiff/sheets` | read sheet numbers from title blocks, pair the two sets |
+| `revdiff/raster` | PDF → pixels (pymupdf, lazy import) |
+| `revdiff/pixdiff` | tile-grid pixel diff, hot tiles, merged regions |
+| `revdiff/classify` | git-diff classification of each region (★ the new bit) |
+| `revdiff/model` | the `revdiff/1` report schema |
+| `revdiff/compare` | the library-level pipeline (CLI and server share it) |
+| `revdiff/upload` | multipart upload parsing (spool + mmap, zero memory pressure) |
+| `revdiff/runs` | per-comparison state, priority scheduling of background work |
+| `revdiff/server` | HTTP routing only |
+| `revdiff/static` | the frontend: plain files, no build, no npm |
 
-## Repository
+`classify` looks inside each changed region before calling it a change: it
+measures the ink on both sides (removed has ink only in A, added only in B),
+and when both sides have ink it compares coarse cluster signatures — a
+near-twin at a different position means the element **moved**, and the viewer
+draws a dashed connector between the old and new spot.
 
-[github.com/ProcessQualitySolutions/drawing_rev_diff](https://github.com/ProcessQualitySolutions/drawing_rev_diff)
+## Options
+
+On the upload page (Advanced options), or as CLI flags:
+
+- **Threshold** — mean tile delta that counts as changed. Raise it for noisy
+  scans (default 12).
+- **Diff DPI** — resolution of the comparison raster. Lower = faster
+  (default 150).
+- **Viewer DPI** — resolution of the display raster (default 200).
+- **Match sheets by** — sheet number (recommended) or page order.
+- **Title** — a name for the comparison.
+
+In the viewer: per-layer visibility and opacity, red/blue tinting, "A on top /
+B on top" stacking control, flicker (or spacebar), side-by-side, difference
+mode, and filter chips per change type.
+
+## Claude skill
+
+`plans_overlay.skill` packages this as a Claude skill: unzip it into
+`~/.claude/skills/` (Claude Code) or upload it under Settings → Capabilities →
+Skills (claude.ai), then ask Claude to "compare these two drawing sets".
+
+## Credits
+
+Based on [drawing_rev_diff](https://github.com/ProcessQualitySolutions/drawing_rev_diff)
+by the qcdatabase.ai team (MIT), extended with a local upload UI for whole
+multi-page sets, git-diff style change classification, and a rebuilt viewer.

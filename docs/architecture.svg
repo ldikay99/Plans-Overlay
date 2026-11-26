@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="640" viewBox="0 0 920 640" font-family="Segoe UI, system-ui, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#67748a"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: #171d26; stroke: #2a3542; stroke-width: 1.5; rx: 10; }
+    .stage { fill: #0f1319; stroke: #1c2430; stroke-width: 1.5; }
+    .title { fill: #e8edf4; font-size: 20px; font-weight: 800; }
+    .sub   { fill: #67748a; font-size: 12px; }
+    .h2    { fill: #9aa8b8; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
+    .name  { fill: #e8edf4; font-size: 14px; font-weight: 700; }
+    .desc  { fill: #9aa8b8; font-size: 11px; }
+    .kind  { font-size: 11px; font-weight: 700; }
+    .flow  { stroke: #67748a; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+  </style>
+
+  <rect width="920" height="640" fill="#0f1319"/>
+  <text x="460" y="42" text-anchor="middle" class="title">Plans Overlay — architecture</text>
+  <text x="460" y="62" text-anchor="middle" class="sub">two PDF sets in, a git-diff-style per-sheet change report out</text>
+
+  <!-- Browser column -->
+  <rect x="30" y="90" width="240" height="510" rx="12" class="stage"/>
+  <text x="150" y="115" text-anchor="middle" class="h2">BROWSER (vanilla JS)</text>
+  <rect x="50" y="130" width="200" height="52" rx="10" class="box"/>
+  <text x="150" y="152" text-anchor="middle" class="name">index.html</text>
+  <text x="150" y="170" text-anchor="middle" class="desc">dropzones · upload progress</text>
+  <rect x="50" y="200" width="200" height="52" rx="10" class="box"/>
+  <text x="150" y="222" text-anchor="middle" class="name">result.html</text>
+  <text x="150" y="240" text-anchor="middle" class="desc">sheet strip · polling status</text>
+  <rect x="50" y="270" width="200" height="52" rx="10" class="box"/>
+  <text x="150" y="292" text-anchor="middle" class="name">viewer.html</text>
+  <text x="150" y="310" text-anchor="middle" class="desc">overlay · zoom · kind chips</text>
+  <rect x="50" y="360" width="200" height="100" rx="10" class="box"/>
+  <text x="150" y="385" text-anchor="middle" class="h2" style="fill:#f0b429">LEGEND</text>
+  <text x="70" y="410" class="kind" fill="#e5534b">■ removed</text>
+  <text x="160" y="410" class="kind" fill="#57ab5a">■ added</text>
+  <text x="70" y="432" class="kind" fill="#a371f7">■ moved</text>
+  <text x="160" y="432" class="kind" fill="#daaa3f">■ changed</text>
+  <text x="150" y="452" text-anchor="middle" class="desc">(same colours everywhere:</text>
+  <text x="150" y="466" text-anchor="middle" class="desc">boxes, chips, list, summary)</text>
+
+  <!-- Server column -->
+  <rect x="350" y="90" width="240" height="510" rx="12" class="stage"/>
+  <text x="470" y="115" text-anchor="middle" class="h2">SERVER (stdlib http)</text>
+  <rect x="370" y="130" width="200" height="52" rx="10" class="box"/>
+  <text x="470" y="152" text-anchor="middle" class="name">server.py</text>
+  <text x="470" y="170" text-anchor="middle" class="desc">routing only</text>
+  <rect x="370" y="200" width="200" height="52" rx="10" class="box"/>
+  <text x="470" y="222" text-anchor="middle" class="name">upload.py</text>
+  <text x="470" y="240" text-anchor="middle" class="desc">multipart spool + mmap</text>
+  <rect x="370" y="270" width="200" height="66" rx="10" class="box"/>
+  <text x="470" y="292" text-anchor="middle" class="name">runs.py</text>
+  <text x="470" y="310" text-anchor="middle" class="desc">priority queue ·</text>
+  <text x="470" y="324" text-anchor="middle" class="desc">background workers</text>
+  <rect x="370" y="360" width="200" height="52" rx="10" class="box"/>
+  <text x="470" y="382" text-anchor="middle" class="name">viewer.py</text>
+  <text x="470" y="400" text-anchor="middle" class="desc">injects data into static/</text>
+
+  <!-- Pipeline column -->
+  <rect x="670" y="90" width="220" height="510" rx="12" class="stage"/>
+  <text x="780" y="115" text-anchor="middle" class="h2">DIFF PIPELINE</text>
+  <rect x="690" y="130" width="180" height="46" rx="10" class="box"/>
+  <text x="780" y="150" text-anchor="middle" class="name">sheets.py</text>
+  <text x="780" y="166" text-anchor="middle" class="desc">title-block pairing</text>
+  <rect x="690" y="196" width="180" height="46" rx="10" class="box"/>
+  <text x="780" y="216" text-anchor="middle" class="name">raster.py</text>
+  <text x="780" y="232" text-anchor="middle" class="desc">pymupdf → pixels</text>
+  <rect x="690" y="262" width="180" height="46" rx="10" class="box"/>
+  <text x="780" y="282" text-anchor="middle" class="name">pixdiff.py</text>
+  <text x="780" y="298" text-anchor="middle" class="desc">tile grid · hot tiles</text>
+  <rect x="690" y="328" width="180" height="60" rx="10" class="box" stroke="#f0b429"/>
+  <text x="780" y="350" text-anchor="middle" class="name" fill="#f0b429">classify.py ★</text>
+  <text x="780" y="368" text-anchor="middle" class="desc">ink + cluster signatures:</text>
+  <text x="780" y="381" text-anchor="middle" class="desc">removed/added/moved/changed</text>
+  <rect x="690" y="410" width="180" height="46" rx="10" class="box"/>
+  <text x="780" y="430" text-anchor="middle" class="name">model.py</text>
+  <text x="780" y="446" text-anchor="middle" class="desc">revdiff/1 JSON report</text>
+
+  <!-- flows -->
+  <path d="M 270 156 C 310 156 320 156 348 156" class="flow"/>
+  <text x="308" y="146" text-anchor="middle" class="sub">POST /compare</text>
+  <path d="M 270 226 C 310 226 320 226 348 226" class="flow"/>
+  <text x="308" y="216" text-anchor="middle" class="sub">status.json</text>
+  <path d="M 270 296 C 310 296 320 296 348 296" class="flow"/>
+  <text x="308" y="286" text-anchor="middle" class="sub">p/{n} viewer</text>
+  <path d="M 600 156 C 640 156 650 170 688 180" class="flow"/>
+  <text x="645" y="146" text-anchor="middle" class="sub">sheet pairs</text>
+  <path d="M 870 176 L 870 196" class="flow"/>
+  <path d="M 870 242 L 870 262" class="flow"/>
+  <path d="M 870 308 L 870 328" class="flow"/>
+  <path d="M 870 388 L 870 410" class="flow"/>
+  <path d="M 688 433 C 640 433 620 420 600 400" class="flow"/>
+  <text x="643" y="452" text-anchor="middle" class="sub">diff.json + a.png/b.png</text>
+  <path d="M 598 386 C 560 400 540 340 274 296" class="flow"/>
+  <text x="608" y="530" text-anchor="middle" class="sub"></text>
+  <text x="470" y="570" text-anchor="middle" class="desc">zero npm deps · zero build step · pymupdf is the only install</text>
+  <text x="470" y="588" text-anchor="middle" class="desc">★ classify.py is what makes the diff read like git</text>
+</svg>
