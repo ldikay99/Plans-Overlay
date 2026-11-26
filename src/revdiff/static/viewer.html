@@ -38,10 +38,10 @@
   </span>
   <span class="group"><button id="fit">Fit</button></span>
   <span class="group legend">
-    <span class="key" title="existed in Rev A, deleted in Rev B"><i class="dot removed"></i>taken out</span>
-    <span class="key" title="only exists in Rev B"><i class="dot added"></i>new</span>
-    <span class="key" title="same element, new position"><i class="dot moved"></i>moved</span>
-    <span class="key" title="edited in place"><i class="dot changed"></i>edited</span>
+    <span class="key" data-tip="existed in Rev A, deleted in Rev B"><i class="dot removed"></i>taken out</span>
+    <span class="key" data-tip="only exists in Rev B"><i class="dot added"></i>new</span>
+    <span class="key" data-tip="same element, new position"><i class="dot moved"></i>moved</span>
+    <span class="key" data-tip="edited in place"><i class="dot changed"></i>edited</span>
   </span>
 </div>
 
@@ -50,19 +50,16 @@
     <div class="pane" id="pane-left"><span class="tag" id="tag-left"></span></div>
     <div class="pane" id="pane-right" style="display:none">
       <span class="tag swatch-b">B</span></div>
-    <span id="hint">scroll = zoom, drag = move, click a change to jump to it</span>
+    <span id="hint">scroll = zoom, drag = move, hover a marker for details</span>
   </div>
   <aside>
+    <div id="detail" class="detail"></div>
     <div id="counts"></div>
     <div id="kindchips"></div>
     <div id="list"></div>
   </aside>
-</div>
-
-<!-- floating card explaining the selected change -->
-<div id="callout" class="callout">
-  <button id="calloutClose" title="close">×</button>
-  <div id="calloutBody"></div>
+  <!-- tooltip glued to the cursor, anchored to the stage -->
+  <div id="tip" class="tip"></div>
 </div>
 
 <script>

@@ -93,6 +93,7 @@ function drawMarkers(pane) {
     m.style.left = Math.max(12, l.x) + "px";
     m.style.top = Math.max(12, l.y) + "px";
     m.style.background = KIND_COLORS[c.kind] || "#97a5b5";
+    m.setAttribute("data-i", i);
     pane.markers.appendChild(m);
   });
 }
@@ -275,23 +276,50 @@ function renderList() {
   });
 }
 
-/* ---- callout: the floating explanation card ---- */
-var callout = document.getElementById("callout");
-var calloutBody = document.getElementById("calloutBody");
-document.getElementById("calloutClose").addEventListener("click", function () {
-  callout.classList.remove("on");
+/* ---- tooltip glued to the cursor + detail docked in the sidebar ---- */
+var tip = document.getElementById("tip");
+var detail = document.getElementById("detail");
+var stage = document.getElementById("stage");
+
+function tipFor(c, i) {
+  return '<span class="t-kind" style="color:' + KIND_COLORS[c.kind] + '">' +
+         (i + 1) + ". " + KIND_TITLES[c.kind] + "</span> — " +
+         esc(KIND_EXPLAINS[c.kind]);
+}
+
+/* hover a numbered marker: tooltip follows the cursor */
+stage.addEventListener("pointermove", function (e) {
+  if (pan) { tip.classList.remove("on"); return; }
+  var hit = e.target.closest && e.target.closest(".change-marker");
+  if (hit && state.mode === "what") {
+    var i = Number(hit.getAttribute("data-i"));
+    tip.innerHTML = tipFor(CHANGES[i], i);
+    tip.classList.add("on");
+    tip.style.left = (e.clientX + 14) + "px";
+    tip.style.top = (e.clientY - 10) + "px";
+  } else {
+    tip.classList.remove("on");
+  }
 });
-function showCallout(index, px, py) {
+stage.addEventListener("pointerleave", function () {
+  tip.classList.remove("on");
+});
+
+function showDetail(index) {
   var c = CHANGES[index];
-  calloutBody.innerHTML =
-    '<p class="head" style="color:' + KIND_COLORS[c.kind] + '">' +
-    (index + 1) + ". " + KIND_TITLES[c.kind] + "</p>" +
-    '<p class="body">' + esc(KIND_EXPLAINS[c.kind]) + "</p>";
-  callout.classList.add("on");
-  var stage = document.getElementById("stage");
-  var sw = stage.clientWidth, sh = stage.clientHeight;
-  callout.style.left = Math.min(px + 18, sw - 280) + "px";
-  callout.style.top = Math.max(10, Math.min(py - 10, sh - 140)) + "px";
+  detail.innerHTML =
+    '<div class="d-head"><span class="d-num" style="background:' +
+    KIND_COLORS[c.kind] + '">' + (index + 1) + '</span>' +
+    '<span style="color:' + KIND_COLORS[c.kind] + '">' +
+    KIND_TITLES[c.kind] + '</span>' +
+    '<button class="d-close" title="clear selection">×</button></div>' +
+    '<div class="d-body">' + esc(KIND_EXPLAINS[c.kind]) + "</div>";
+  detail.classList.add("on");
+  detail.querySelector(".d-close").addEventListener("click", function () {
+    detail.classList.remove("on");
+    state.selected = null;
+    renderList(); drawMarkers(left); drawMarkers(right);
+  });
 }
 
 function zoomTo(index) {
@@ -313,10 +341,9 @@ function zoomTo(index) {
   });
   renderList(); render(); drawBoxes(); drawMovedLinks();
   drawMarkers(left); drawMarkers(right);
-  /* place the callout near the region, in stage coordinates */
-  var cx = (l.x + rw / 2) * state.scale + state.tx;
-  var cy = (l.y + rh / 2) * state.scale + state.ty;
-  showCallout(index, cx, cy);
+  /* the explanation is docked in the sidebar: same place, same size,
+     whatever the zoom level */
+  showDetail(index);
 }
 
 /* ---- toolbar wiring ---- */
@@ -359,12 +386,28 @@ Array.prototype.forEach.call(modeBox.querySelectorAll("button"), function (btn) 
       function (other) { other.classList.remove("active"); });
     btn.classList.add("active");
     render(); fitView();
-    if (state.mode !== "what") callout.classList.remove("on");
+    if (state.mode !== "what") { detail.classList.remove("on");
+                                 tip.classList.remove("on"); }
   });
 });
 
+/* legend terms explain themselves on hover too */
+Array.prototype.forEach.call(
+  document.querySelectorAll("#toolbar .legend .key"), function (key) {
+    key.addEventListener("pointerenter", function () {
+      tip.innerHTML = esc(key.getAttribute("data-tip"));
+      tip.classList.add("on");
+    });
+    key.addEventListener("pointermove", function (e) {
+      tip.style.left = (e.clientX + 14) + "px";
+      tip.style.top = (e.clientY - 10) + "px";
+    });
+    key.addEventListener("pointerleave", function () {
+      tip.classList.remove("on");
+    });
+  });
+
 /* ---- zoom / pan ---- */
-var stage = document.getElementById("stage");
 stage.addEventListener("wheel", function (e) {
   e.preventDefault();
   var factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;

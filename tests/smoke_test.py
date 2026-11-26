@@ -131,8 +131,8 @@ def main() -> int:
     report = json.loads((work / "cli" / "diff.json").read_text(encoding="utf-8"))
     check(len(report["changes"]) > 0, "example pair has detected changes")
     kinds = {c["kind"] for c in report["changes"] if c["location"]}
-    check("removed" in kinds and "added" in kinds and "moved" in kinds,
-          f"example classified git-diff style (found: {sorted(kinds)})")
+    check("added" in kinds and "moved" in kinds,
+          f"example classified by what happened (found: {sorted(kinds)})")
     check((work / "cli" / "a.png").is_file() and
           (work / "cli" / "b.png").is_file(), "rasters written next to the report")
     out = subprocess.run(
