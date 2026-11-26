@@ -145,6 +145,20 @@ def render_set_page(run: runs.Run, start: int,
     ).encode("utf-8")
 
 
+def viewer_payload(run: runs.Run, out: Path, img_a: str,
+                   img_b: str) -> dict:
+    """The JSON the one-page viewer fetches for the sheet on screen."""
+    result = json.loads((out / "diff.json").read_text(encoding="utf-8"))
+    tiles = json.loads((out / "tiles.json").read_text(encoding="utf-8"))
+    return {
+        "result": result,
+        "tiles": tiles,
+        "wa": result["a"]["width"], "ha": result["a"]["height"],
+        "wb": result["b"]["width"], "hb": result["b"]["height"],
+        "img_a": img_a, "img_b": img_b,
+    }
+
+
 def render_sheet_page(run: runs.Run, page: int) -> bytes:
     """The viewer for one sheet; waits for it if still queued."""
     name = run.label(page)
@@ -318,13 +332,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._html(render_set_page(
                 run, max(1, min(run.count, start)), manual))
 
-        if rest in (["custom"], ["custom.json"]):
+        if rest in (["custom"], ["custom.json"], ["custom.json", "view"]):
             pair = self._pair(run, parse_qs(url.query))
             if pair is None:
                 return self._send(HTTPStatus.BAD_REQUEST,
                                   b"a and b must be valid pages", "text/plain")
             try:
                 out = run.custom(*pair)
+                base = f"/result/{run.id}/custom.json/"
                 if url.path.endswith("/a.png") or url.path.endswith("/b.png"):
                     which = "a.png" if url.path.endswith("/a.png") else "b.png"
                     target = out / which
@@ -332,6 +347,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(HTTPStatus.OK, target.read_bytes(),
                                           "image/png")
                     return self._not_found()
+                if rest == ["custom.json", "view"]:
+                    payload = viewer_payload(
+                        run, out,
+                        f"{base}a.png?a={pair[0]}&b={pair[1]}",
+                        f"{base}b.png?a={pair[0]}&b={pair[1]}")
+                    return self._send(HTTPStatus.OK, json.dumps(payload).encode(),
+                                      "application/json")
                 if rest == ["custom.json"]:
                     return self._send(HTTPStatus.OK,
                                       (out / "diff.json").read_bytes(),
@@ -356,6 +378,28 @@ class Handler(BaseHTTPRequestHandler):
             out = run.out_dir(page)
             if len(rest) == 2:
                 return self._html(render_sheet_page(run, page))
+            if len(rest) == 3 and rest[2] == "view.json":
+                run.wait(page)
+                info = run.pages[page - 1]
+                if info["state"] == "error":
+                    return self._send(HTTPStatus.OK,
+                                      json.dumps({"error": info["error"]}).encode(),
+                                      "application/json")
+                if info["state"] in ("only-a", "only-b"):
+                    return self._send(HTTPStatus.OK,
+                                      json.dumps({"single": info["state"]}).encode(),
+                                      "application/json")
+                if (out / "diff.json").is_file():
+                    payload = viewer_payload(
+                        run, out,
+                        f"/result/{run.id}/p/{page}/a.png",
+                        f"/result/{run.id}/p/{page}/b.png")
+                    return self._send(HTTPStatus.OK,
+                                      json.dumps(payload).encode(),
+                                      "application/json")
+                return self._send(HTTPStatus.SERVICE_UNAVAILABLE,
+                                  b"still processing", "text/plain",
+                                  {"Retry-After": "1"})
             if len(rest) == 3 and rest[2] == "diff.json":
                 run.wait(page)
                 target = out / "diff.json"

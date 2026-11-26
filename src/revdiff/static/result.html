@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/result.css">
 </head>
 <body>
+<!-- ONE top bar: brand, which sheet, the count, the actions -->
 <header class="topbar">
   <span class="brand"><span class="logo"></span>Plans Overlay</span>
   <span id="pageTitle" class="sub strong"></span>
@@ -22,16 +23,16 @@
   </span>
 </header>
 
-<nav class="controls">
-  <button id="prev" title="Previous sheet (arrow keys)">Prev</button>
-  <input type="range" id="slider" min="1" max="__COUNT__" value="1" aria-label="sheet">
-  <button id="next" title="Next sheet (arrow keys)">Next</button>
-  <span id="pageLabel" class="sheet-label"></span>
+<!-- ONE thin sheet-strip row, no legend of its own -->
+<div id="striprow">
+  <button id="prev" title="Previous sheet (arrow keys)">&#9664;</button>
+  <div id="strip"></div>
+  <button id="next" title="Next sheet (arrow keys)">&#9654;</button>
   <button id="prevChg" title="Previous sheet with changes">Changed</button>
   <button id="nextChg" title="Next sheet with changes">Next changed</button>
   <button id="pickToggle" title="Overlay any sheet of A with any sheet of B">Pick sheets</button>
-  <span id="modeTag" class="mode-tag">MANUAL PAIR</span>
-</nav>
+  <span id="progress"></span>
+</div>
 
 <div class="controls pick" id="pick">
   <span class="swatch-a">A</span>
@@ -42,29 +43,58 @@
   <input id="fb" type="search" placeholder="filter B…" autocomplete="off">
   <select id="sb" title="Sheet from Rev B"></select>
   <button id="pickGo" class="primary">Overlay</button>
-  <button id="pickBack" title="Return to the automatically matched sheets">Back to matched</button>
+  <button id="pickBack" title="Return to the automatically matched sheets">Back</button>
 </div>
 
 <div id="warn"></div>
-<div id="strip"></div>
 
-<div class="legend strip-legend">
-  <span class="key"><i class="dot" style="background:var(--removed)"></i>high-severity</span>
-  <span class="key"><i class="dot" style="background:var(--changed)"></i>changes</span>
-  <span class="key"><i class="dot" style="background:#7fae8b"></i>no changes</span>
-  <span class="key"><i class="dot" style="background:var(--moved)"></i>added / removed sheet</span>
-  <span class="key"><i class="dot" style="background:#d8cdba"></i>not processed yet</span>
-  <span id="progress" style="margin-left:auto"></span>
+<!-- ONE viewer toolbar: modes + the single colour legend -->
+<div id="toolbar">
+  <span class="group" id="modes">
+    <button data-mode="what" class="active" title="Clean sheet with the changes highlighted and numbered">What changed</button>
+    <button data-mode="overlay" title="Both revisions superimposed: red was only in A, blue is new in B">Overlay</button>
+    <button data-mode="side" title="Old revision on the left, new one on the right">Side by side</button>
+    <button data-mode="diff" title="Blank sheet showing only the changed pixels">Difference</button>
+  </span>
+  <span class="group" id="viewmodes" style="display:none">
+    <label class="swatch-a"><input type="checkbox" id="vis-a" checked> A</label>
+    <input type="range" id="op-a" min="0" max="100" value="100" title="Rev A opacity">
+    <label class="swatch-b"><input type="checkbox" id="vis-b" checked> B</label>
+    <input type="range" id="op-b" min="0" max="100" value="60" title="Rev B opacity">
+    <label><input type="checkbox" id="tint" checked> tint</label>
+    <button id="swapBtn" title="which revision is drawn on top">A on top</button>
+    <button id="flicker" title="blink A and B (spacebar)">Flicker</button>
+  </span>
+  <span class="group"><button id="fit">Fit</button></span>
+  <span class="group legend">
+    <span class="key" data-tip="existed in Rev A, deleted in Rev B"><i class="dot removed"></i>taken out</span>
+    <span class="key" data-tip="only exists in Rev B"><i class="dot added"></i>new</span>
+    <span class="key" data-tip="same element, new position"><i class="dot moved"></i>moved</span>
+    <span class="key" data-tip="edited in place"><i class="dot changed"></i>edited</span>
+  </span>
 </div>
 
-<div id="stage">
-  <iframe id="frame" title="sheet viewer"></iframe>
-  <div id="loading"></div>
+<!-- THE DRAWING gets everything that is left -->
+<div id="main">
+  <div id="stage">
+    <div class="pane" id="pane-left"><span class="tag" id="tag-left"></span></div>
+    <div class="pane" id="pane-right" style="display:none">
+      <span class="tag swatch-b">B</span></div>
+    <span id="hint">scroll = zoom, drag = move, hover a marker for details</span>
+    <div id="tip" class="tip"></div>
+  </div>
+  <aside>
+    <div id="detail" class="detail"></div>
+    <div id="counts"></div>
+    <div id="kindchips"></div>
+    <div id="list"></div>
+  </aside>
 </div>
 
 <script>
 window.REVDIFF = { count: __COUNT__, start: __START__,
                    manual: __INIT_MANUAL__ };
+var SHEET_URL = "__SHEET_URL__";   // viewer payload for the current sheet
 </script>
 <script src="/static/result.js"></script>
 </body>
